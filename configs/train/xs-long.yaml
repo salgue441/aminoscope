@@ -1,0 +1,17 @@
+# ~1B tokens (about 6 h on a 6 GB laptop GPU). Shared by the leaky and homolog-removed runs.
+batch_size: 32
+grad_accum: 2
+total_steps: 60000
+warmup_steps: 1000
+peak_lr: 0.0006
+weight_decay: 0.01
+grad_clip: 1.0
+log_every: 50
+eval_every: 2000
+eval_samples: 1000
+checkpoint_every: 2000
+seed: 0
+amp: true
+mask_prob: 0.15
+milestones: 10
+keep_last: 3
