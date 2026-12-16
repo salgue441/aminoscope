@@ -12,3 +12,12 @@ ProteinGym v1.3 substitutions (~43 MB) plus reference table. Both downloaded on 
 
 **Decisions.** Repo `aminoscope`, package `plm`. Commits carry a GitHub noreply address.
 Method: test-driven development, clean code, SOLID where classes are used.
+
+## 2026-12-15 — Datasets pulled and verified
+
+- UniRef50 release 2026_04: `data/raw/uniref50.fasta.gz`, 9,182,717,121 bytes, `gzip -t` OK,
+  MD5 `0dd988dc772143255691f30c0fb9e396` matches UniProt's RELEASE.metalink.
+- ProteinGym v1.3 substitutions: `data/raw/DMS_ProteinGym_substitutions.zip`, `unzip -t` OK,
+  SHA-256 `3a83766254ac9ac9984ec25cb73c6e010ea4418f5e35f143933e6b6e6473b921`.
+  Reference table: `data/raw/DMS_substitutions.csv`.
+- Both files are git-ignored; the pinned release ids and hashes live here and in the manifest.
