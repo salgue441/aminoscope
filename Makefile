@@ -1,4 +1,4 @@
-.PHONY: setup lint format test cov smoke demo serve
+.PHONY: setup lint format test cov smoke model-service gateway web demo-data test-all
 setup:
 	uv sync
 	uv run pre-commit install
@@ -29,10 +29,22 @@ smoke:
 	uv run plm probe --run $(SMOKE_DIR)/run --data $(SMOKE_DIR)/data --device cpu \
 		--model-config configs/model/debug.yaml --n-sequences 20
 
-# Bake the static showcase from a trained run (default: the first XS run).
+# --- three-process stack: Python model service, Go gateway, Next.js app -------------------------
 RUN ?= runs/xs
-demo:
-	uv run plm export-viewer --run $(RUN) --model-config configs/model/xs.yaml --out docs/demo
 
-serve:
-	uv run plm serve --run $(RUN) --model-config configs/model/xs.yaml
+model-service:
+	uv run plm serve --run $(RUN) --model-config configs/model/xs.yaml --port 8001
+
+gateway:
+	cd gateway && MODEL_URL=http://127.0.0.1:8001 RESULTS_PATH=../docs/results.json go run ./cmd/gateway
+
+web:
+	cd web && pnpm dev
+
+# Bake every protein x checkpoint into web/public/demo-data.json for the backend-free showcase.
+demo-data:
+	cd gateway && MODEL_URL=http://127.0.0.1:8001 go run ./cmd/gateway export -out ../web/public/demo-data.json
+
+test-all: test
+	cd gateway && go test -race ./...
+	cd web && pnpm test

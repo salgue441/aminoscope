@@ -4,8 +4,8 @@ import torch
 
 from plm.model.config import ModelConfig
 from plm.model.encoder import ProteinEncoder
+from plm.serving.profile import ProfileService, rank_normalize, residue_sensitivity
 from plm.train.checkpoint import CheckpointStore
-from plm.viewer.profile import ProfileService, rank_normalize, residue_sensitivity
 
 CFG = ModelConfig(vocab_size=30, d_model=32, n_layers=1, n_heads=4, d_ff=64, max_len=32)
 LETTERS = "ACDEFGHIKLMNPQRSTVWY"

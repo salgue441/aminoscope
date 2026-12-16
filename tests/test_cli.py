@@ -147,21 +147,6 @@ def _saved_run(tmp_path):
     return tmp_path / "run", model_yaml
 
 
-def test_export_viewer_writes_a_static_site(tmp_path):
-    import json
-
-    run, model_yaml = _saved_run(tmp_path)
-    out = tmp_path / "site"
-    args = ["export-viewer", "--run", str(run), "--model-config", str(model_yaml)]
-    assert cli.main([*args, "--out", str(out), "--device", "cpu"]) == 0
-    data = json.loads((out / "data.json").read_text())
-    assert [p["name"] for p in data["proteins"]] == [
-        "1PGA"
-    ]  # others exceed the 126-residue context
-    assert set(data["proteins"][0]["profiles"]) == {"1", "2"}
-    assert (out / "index.html").exists()
-
-
 def test_serve_builds_the_app_and_hands_it_to_uvicorn(tmp_path, monkeypatch):
     run, model_yaml = _saved_run(tmp_path)
     captured = {}
@@ -173,4 +158,5 @@ def test_serve_builds_the_app_and_hands_it_to_uvicorn(tmp_path, monkeypatch):
     args = ["serve", "--run", str(run), "--model-config", str(model_yaml), "--port", "9001"]
     assert cli.main([*args, "--device", "cpu"]) == 0
     assert captured["port"] == 9001 and captured["host"] == "127.0.0.1"
+    assert {r.path for r in captured["app"].routes} >= {"/internal/health", "/internal/profile"}
     assert captured["app"].title == "aminoscope"
