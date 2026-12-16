@@ -1,0 +1,100 @@
+openapi: 3.0.3
+info:
+  title: Aminoscope gateway
+  version: 1.0.0
+  description: >
+    Public API of the Aminoscope gateway. Model inference is delegated to a private Python
+    service; everything else (structures, results, caching, limits) is handled here.
+servers:
+  - url: http://localhost:8080
+paths:
+  /healthz:
+    get:
+      summary: Liveness probe
+      responses:
+        "200": { description: The process is up, content: { application/json: { schema: { $ref: "#/components/schemas/Status" } } } }
+  /readyz:
+    get:
+      summary: Readiness probe (checks the model service)
+      responses:
+        "200": { description: Ready, content: { application/json: { schema: { $ref: "#/components/schemas/Status" } } } }
+        "503": { $ref: "#/components/responses/Error" }
+  /api/v1/checkpoints:
+    get:
+      summary: Saved model checkpoints with validation metrics
+      responses:
+        "200":
+          description: Ordered by step
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Checkpoint" } } } }
+        "503": { $ref: "#/components/responses/Error" }
+  /api/v1/proteins:
+    get:
+      summary: Example proteins that can be viewed
+      responses:
+        "200":
+          description: Sorted by name
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/ProteinSummary" } } } }
+  /api/v1/proteins/{name}:
+    get:
+      summary: One protein's C-alpha trace, normalised to the unit sphere
+      parameters: [ { $ref: "#/components/parameters/Name" } ]
+      responses:
+        "200": { description: The structure, content: { application/json: { schema: { $ref: "#/components/schemas/Protein" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/proteins/{name}/profile:
+    get:
+      summary: Per-residue mutation sensitivity at a checkpoint
+      description: Immutable for a given (name, step), so it is served with a one-year cache lifetime.
+      parameters:
+        - { $ref: "#/components/parameters/Name" }
+        - { name: step, in: query, required: true, schema: { type: integer, minimum: 0 } }
+      responses:
+        "200": { description: The profile, content: { application/json: { schema: { $ref: "#/components/schemas/Profile" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+        "504": { $ref: "#/components/responses/Error" }
+  /api/v1/results:
+    get:
+      summary: Published evaluation results (free-form JSON document, see docs/results.json)
+      responses:
+        "200": { description: The results document, content: { application/json: { schema: { type: object } } } }
+        "404": { $ref: "#/components/responses/Error" }
+components:
+  parameters:
+    Name: { name: name, in: path, required: true, schema: { type: string, example: 1PGA } }
+  responses:
+    Error:
+      description: Error envelope. Codes include not_found, protein_not_found, step_not_found, invalid_step, invalid_request, rate_limited, model_unavailable, timeout, results_not_found, internal.
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+  schemas:
+    Status: { type: object, properties: { status: { type: string } } }
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: { type: object, required: [code, message], properties: { code: { type: string }, message: { type: string } } }
+    Checkpoint:
+      type: object
+      required: [step, valLoss, valPerplexity]
+      properties:
+        step: { type: integer }
+        valLoss: { type: number, nullable: true }
+        valPerplexity: { type: number, nullable: true }
+    ProteinSummary:
+      type: object
+      properties: { name: { type: string }, title: { type: string }, length: { type: integer } }
+    Protein:
+      type: object
+      properties:
+        name: { type: string }
+        title: { type: string }
+        sequence: { type: string }
+        coords: { type: array, items: { type: array, minItems: 3, maxItems: 3, items: { type: number } } }
+        residueNumbers: { type: array, items: { type: integer } }
+    Profile:
+      type: object
+      properties:
+        step: { type: integer }
+        sensitivity: { type: array, items: { type: number }, description: Mean predicted loss over the 19 substitutions }
+        normalized: { type: array, items: { type: number, minimum: 0, maximum: 1 }, description: Rank within the protein }

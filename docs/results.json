@@ -1,0 +1,26 @@
+{
+  "updated": "2026-12-16",
+  "hardware": "NVIDIA GeForce RTX 3060 Laptop GPU (6 GB)",
+  "data": {
+    "release": "UniRef50 2026_04",
+    "clustersSeen": 41243524,
+    "train": 39486845,
+    "validation": 198359,
+    "trainResidues": 10312641476,
+    "homologsExcluded30": 375925,
+    "homologsExcluded50": 67356
+  },
+  "models": [
+    {"name": "Amino-acid frequencies", "params": null, "tokens": null, "valPerplexity": 18.04, "spearman": null, "spearmanHomologsRemoved": null, "status": "measured"},
+    {"name": "Random init", "params": 7895552, "tokens": 0, "valPerplexity": null, "spearman": 0.016, "spearmanHomologsRemoved": null, "status": "measured"},
+    {"name": "BLOSUM62", "params": null, "tokens": null, "valPerplexity": null, "spearman": 0.202, "spearmanHomologsRemoved": null, "status": "measured"},
+    {"name": "aminoscope-XS, 20k steps", "params": 7895552, "tokens": 300000000, "valPerplexity": 13.40, "spearman": 0.034, "spearmanHomologsRemoved": null, "status": "measured"},
+    {"name": "aminoscope-XS, 60k steps", "params": 7895552, "tokens": null, "valPerplexity": null, "spearman": null, "spearmanHomologsRemoved": null, "status": "training"},
+    {"name": "aminoscope-XS, homologs removed", "params": 7895552, "tokens": null, "valPerplexity": null, "spearman": null, "spearmanHomologsRemoved": null, "status": "planned"}
+  ],
+  "notes": [
+    "Tokens for the 20k-step run are estimated from the mean sequence length (261 residues).",
+    "ProteinGym: 217 substitution assays, single mutants, zero-shot masked-marginal scoring.",
+    "The first model is undertrained (about 3% of one epoch) and loses to BLOSUM62."
+  ]
+}
