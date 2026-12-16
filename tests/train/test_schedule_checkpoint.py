@@ -76,3 +76,23 @@ def test_no_partial_file_is_left_behind(tmp_path):
 def test_keep_last_must_be_positive(tmp_path):
     with pytest.raises(ValueError, match="keep_last"):
         CheckpointStore(tmp_path, keep_last=0)
+
+
+def test_permanent_steps_are_exposed(tmp_path):
+    assert CheckpointStore(tmp_path, permanent_steps={3, 9}).permanent_steps == {3, 9}
+
+
+def test_load_latest_falls_back_when_newest_is_corrupt(tmp_path):
+    store = CheckpointStore(tmp_path, keep_last=3)
+    store.save(state(10), 10)
+    store.save(state(20), 20)
+    (tmp_path / "step-00000020.pt").write_bytes(b"truncated")
+    assert store.load_latest()["step"] == 10
+
+
+def test_load_latest_raises_when_every_checkpoint_is_corrupt(tmp_path):
+    store = CheckpointStore(tmp_path)
+    store.save(state(1), 1)
+    (tmp_path / "step-00000001.pt").write_bytes(b"x")
+    with pytest.raises(RuntimeError, match="no readable checkpoint"):
+        store.load_latest()

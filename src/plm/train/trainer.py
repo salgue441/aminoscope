@@ -33,6 +33,7 @@ class TrainConfig:
     checkpoint_every: int = 500
     seed: int = 0
     amp: bool = False
+    eval_samples: int = 2000  # fixed validation subsample; 0 = whole split
 
     def __post_init__(self) -> None:
         for name in ("batch_size", "total_steps", "grad_accum", "log_every"):
@@ -79,10 +80,25 @@ class Trainer:
             "epoch": self.epoch,
             "position": self.position,
             "rng": torch.get_rng_state(),
+            "n_train": len(self.train_ds),
             "train_config": asdict(self.cfg),
         }
 
+    _RESUME_KEYS = ("batch_size", "grad_accum", "total_steps", "warmup_steps", "peak_lr", "seed")
+
+    def _check_compatible(self, state: dict) -> None:
+        saved, now = state["train_config"], asdict(self.cfg)
+        changed = [k for k in self._RESUME_KEYS if saved.get(k) != now[k]]
+        if changed:
+            raise ValueError(f"incompatible resume: {changed} differ from the checkpoint")
+        if state.get("n_train") != len(self.train_ds):
+            raise ValueError(
+                "incompatible resume: training set size changed "
+                f"({state.get('n_train')} -> {len(self.train_ds)}); data order would differ"
+            )
+
     def _restore(self, state: dict) -> None:
+        self._check_compatible(state)
         self.model.load_state_dict(state["model"])
         self.optimizer.load_state_dict(state["optimizer"])
         self.step, self.epoch, self.position = state["step"], state["epoch"], state["position"]
@@ -103,15 +119,17 @@ class Trainer:
 
     # ---- loop ------------------------------------------------------------------
     def fit(self, stop_at: int | None = None) -> None:
+        """Train until ``stop_at`` (an absolute step, not a delta) or ``total_steps``."""
         latest = self.store.load_latest()
         if latest is not None:
             self._restore(latest)
-        target = min(stop_at or self.cfg.total_steps, self.cfg.total_steps)
+        target = self.cfg.total_steps if stop_at is None else min(stop_at, self.cfg.total_steps)
         while self.step < target:
             self._train_step()
             if self.step % self.cfg.eval_every == 0 and self.val_ds is not None:
                 self.sink.log(self.step, self.evaluate())
-            if self.step % self.cfg.checkpoint_every == 0 or self.step == target:
+            milestone = self.step in self.store.permanent_steps
+            if self.step % self.cfg.checkpoint_every == 0 or self.step == target or milestone:
                 self.store.save(self._state(), self.step)
 
     def _train_step(self) -> None:
@@ -145,15 +163,22 @@ class Trainer:
                 },
             )
 
+    def _eval_indices(self) -> np.ndarray:
+        """A fixed, seeded subsample so every evaluation scores the same sequences."""
+        assert self.val_ds is not None
+        order = np.random.default_rng(self.cfg.seed).permutation(len(self.val_ds))
+        return order[: self.cfg.eval_samples] if self.cfg.eval_samples else order
+
     @torch.no_grad()
     def evaluate(self) -> dict[str, float]:
         assert self.val_ds is not None
         self.model.eval()
         self.val_ds.set_epoch(0)
         total, count = 0.0, 0
-        for start in range(0, len(self.val_ds), self.cfg.batch_size):
-            stop = min(start + self.cfg.batch_size, len(self.val_ds))
-            batch = collate([self.val_ds[i] for i in range(start, stop)], self.pad_id)
+        chosen = self._eval_indices()
+        for start in range(0, len(chosen), self.cfg.batch_size):
+            picked = chosen[start : start + self.cfg.batch_size]
+            batch = collate([self.val_ds[int(i)] for i in picked], self.pad_id)
             batch = batch.to(self.device)
             n = int((batch.labels != -100).sum())
             logits = self.model(batch.input_ids, batch.attention_mask).logits

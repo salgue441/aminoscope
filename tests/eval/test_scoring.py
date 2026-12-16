@@ -52,8 +52,17 @@ def test_batches_across_many_positions(scorer):
 
 def test_long_sequences_are_windowed_around_the_mutation(scorer):
     long_wt = "M" + "KVLAAGIVGL" * 6
-    out = scorer.score(long_wt, [(Mutation(long_wt[40], 41, "A"),)])
-    assert np.isfinite(out).all()
+    pos = 41
+    out = scorer.score(long_wt, [(Mutation(long_wt[pos - 1], pos, "A"),)])
+    window = CFG.max_len - 2
+    lo = min(max(pos - 1 - window // 2, 0), len(long_wt) - window)
+    ids = torch.tensor([TOK.encode(long_wt[lo : lo + window])])
+    index = pos - 1 - lo + 1
+    ids[0, index] = TOK.mask_id
+    with torch.no_grad():
+        logp = scorer.model(ids, torch.ones_like(ids)).logits[0, index].log_softmax(-1)
+    expected = logp[TOK.token_to_id("A")] - logp[TOK.token_to_id(long_wt[pos - 1])]
+    assert out[0] == pytest.approx(expected.item(), abs=1e-5)
 
 
 def test_wildtype_mismatch_is_rejected(scorer):

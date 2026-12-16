@@ -79,6 +79,11 @@ class ReferenceEntry:
 def load_reference(path: Path) -> dict[str, ReferenceEntry]:
     frame = pd.read_csv(path, usecols=["DMS_id", "target_seq", "includes_multiple_mutants"])
     return {
-        row.DMS_id: ReferenceEntry(row.target_seq, bool(row.includes_multiple_mutants))
+        row.DMS_id: ReferenceEntry(row.target_seq, _as_flag(row.includes_multiple_mutants))
         for row in frame.itertuples()
     }
+
+
+def _as_flag(value: object) -> bool:
+    """Parse a possibly-missing boolean cell; ``bool("False")`` would be True."""
+    return str(value).strip().lower() in {"true", "1", "yes"}

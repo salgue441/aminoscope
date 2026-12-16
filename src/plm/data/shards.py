@@ -20,10 +20,12 @@ class ShardInfo:
     sha256: str
 
 
-def _digest(*paths: Path) -> str:
+def _digest(*paths: Path, chunk_size: int = 1 << 24) -> str:
     h = hashlib.sha256()
     for path in paths:
-        h.update(path.read_bytes())
+        with path.open("rb") as handle:
+            while chunk := handle.read(chunk_size):
+                h.update(chunk)
     return h.hexdigest()
 
 

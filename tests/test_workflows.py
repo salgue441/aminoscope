@@ -63,9 +63,16 @@ def test_train_run_trains_and_writes_checkpoints_and_metrics(tmp_path, data_dir)
 
 def test_train_run_resumes_from_existing_checkpoints(tmp_path, data_dir):
     out = tmp_path / "run"
-    train_run(data_dir, out, MODEL, run_cfg(steps=2), torch.device("cpu"))
+    first = train_run(data_dir, out, MODEL, run_cfg(steps=4), torch.device("cpu"))
     again = train_run(data_dir, out, MODEL, run_cfg(steps=4), torch.device("cpu"))
-    assert again.step == 4
+    assert first.step == again.step == 4
+
+
+def test_train_run_refuses_to_resume_with_a_different_schedule(tmp_path, data_dir):
+    out = tmp_path / "run"
+    train_run(data_dir, out, MODEL, run_cfg(steps=2), torch.device("cpu"))
+    with pytest.raises(ValueError, match="incompatible"):
+        train_run(data_dir, out, MODEL, run_cfg(steps=4), torch.device("cpu"))
 
 
 def test_train_run_rejects_corrupted_shards(tmp_path, data_dir):
@@ -77,7 +84,7 @@ def test_train_run_rejects_corrupted_shards(tmp_path, data_dir):
 
 class FirstHit:
     def search(self, queries, targets, min_identity):
-        return {next(iter(targets))}
+        return {next(iter(targets))[0]}
 
 
 def test_compute_exclusions_writes_one_file_per_identity(tmp_path, data_dir):
@@ -122,10 +129,40 @@ def test_probe_checkpoints_scans_every_saved_step(tmp_path, data_dir):
     result = probe_checkpoints(
         out, data_dir, MODEL, "hydrophobic_fraction", torch.device("cpu"), n_sequences=40
     )
-    assert sorted(result) == [2, 4]
+    assert sorted(result) == [1, 2, 4]  # step 1 is a log-spaced milestone
     assert set(result[4]) == {"model", "random_init", "shuffled_labels"}
 
 
 def test_probe_checkpoints_rejects_unknown_target(tmp_path, data_dir):
     with pytest.raises(ValueError, match="target"):
         probe_checkpoints(tmp_path, data_dir, MODEL, "nope", torch.device("cpu"))
+
+
+def test_stale_ids_file_is_rejected(tmp_path, data_dir):
+    ids = data_dir / "train" / "ids.txt"
+    ids.write_text("\n".join(ids.read_text().split()[:-1]) + "\n")
+    excl = tmp_path / "ex.txt"
+    excl.write_text("UniRef50_0\n")
+    with pytest.raises(ValueError, match="ids.txt"):
+        train_run(
+            data_dir, tmp_path / "run", MODEL, run_cfg(), torch.device("cpu"), exclude_file=excl
+        )
+
+
+def test_singles_only_keeps_assays_flagged_as_having_multiples(tmp_path, data_dir):
+    out = tmp_path / "run"
+    train_run(data_dir, out, MODEL, run_cfg(), torch.device("cpu"))
+    wt = "MKVLAAGIVGLLKVLAAGIV"
+    rows = [f"{wt[i]}{i + 1}A,x,{i % 5}" for i in range(len(wt)) if wt[i] != "A"]
+    rows.append("M1A:K2A,x,3")
+    zpath = tmp_path / "pg.zip"
+    with zipfile.ZipFile(zpath, "w") as z:
+        z.writestr(
+            "DMS_ProteinGym_substitutions/demo.csv",
+            "mutant,mutated_sequence,DMS_score\n" + "\n".join(rows) + "\n",
+        )
+    ref = tmp_path / "ref.csv"
+    ref.write_text(f"DMS_id,target_seq,includes_multiple_mutants\ndemo,{wt},True\n")
+    res = evaluate_checkpoint(out, MODEL, zpath, ref, torch.device("cpu"), singles_only=True)
+    assert [r.assay_id for r in res["BLOSUM62"]] == ["demo"]
+    assert res["BLOSUM62"][0].n_variants == len(rows) - 1

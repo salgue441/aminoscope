@@ -48,12 +48,14 @@ def test_searcher_rejects_empty_inputs(tmp_path):
 
 class StubSearcher:
     def search(self, queries, targets, min_identity):
-        return {t for t in targets if t.endswith(str(int(min_identity * 100)))}
+        return {t for t, _ in targets if t.endswith(str(int(min_identity * 100)))}
 
 
 def test_homolog_exclusion_ids_uses_searcher_per_threshold():
     targets = {"a30": "A", "b50": "B", "c": "C"}
-    out = homolog_exclusion_ids({"q": "M"}, targets, StubSearcher(), identities=(0.3, 0.5))
+    out = homolog_exclusion_ids(
+        {"q": "M"}, list(targets.items()), StubSearcher(), identities=(0.3, 0.5)
+    )
     assert out == {0.3: {"a30"}, 0.5: {"b50"}}
 
 
@@ -63,3 +65,24 @@ def test_kept_indices_drops_excluded_ids():
 
 def test_kept_indices_with_nothing_excluded():
     assert kept_indices(["a", "b"], set()).tolist() == [0, 1]
+
+
+def test_searcher_streams_targets_from_an_iterable(tmp_path):
+    runner = FakeRunner("q\tt1\t0.9\n")
+    searcher = MMseqsSearcher(runner=runner, workdir=tmp_path)
+    pairs = iter([("t1", "MKV"), ("t2", "AAA")])
+    assert searcher.search({"q": "MKV"}, pairs, 0.5) == {"t1"}
+    assert (tmp_path / "target.fasta").read_text() == ">t1\nMKV\n>t2\nAAA\n"
+
+
+def test_searcher_rejects_empty_target_stream(tmp_path):
+    searcher = MMseqsSearcher(runner=FakeRunner(""), workdir=tmp_path)
+    with pytest.raises(ValueError, match="empty"):
+        searcher.search({"q": "M"}, iter([]), 0.5)
+
+
+def test_searcher_lifts_mmseqs_hit_caps_so_homologs_are_not_truncated(tmp_path):
+    runner = FakeRunner("")
+    MMseqsSearcher(runner=runner, workdir=tmp_path).search({"q": "M"}, {"t": "M"}, 0.3)
+    cmd = runner.calls[0]
+    assert int(cmd[cmd.index("--max-seqs") + 1]) >= 100_000

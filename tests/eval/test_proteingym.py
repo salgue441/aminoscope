@@ -64,3 +64,10 @@ def test_load_reference(tmp_path):
     table = load_reference(ref)
     assert table["demo"].target_seq == "AKV" and not table["demo"].has_multiple
     assert table["m"].has_multiple
+
+
+def test_load_reference_parses_flag_when_column_has_missing_values(tmp_path):
+    ref = tmp_path / "ref.csv"
+    ref.write_text("DMS_id,target_seq,includes_multiple_mutants\na,AK,False\nb,MK,\nc,MV,True\n")
+    table = load_reference(ref)
+    assert [table[k].has_multiple for k in "abc"] == [False, False, True]

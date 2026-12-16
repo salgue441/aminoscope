@@ -47,11 +47,32 @@ def build_data(
     )
 
 
-def _open_split(data_dir: Path, split: str) -> tuple[ShardReader, list[str]]:
+def _open_split(
+    data_dir: Path, split: str, with_ids: bool = False
+) -> tuple[ShardReader, list[str] | None]:
+    """Open a verified split; ids are loaded only on request (they are large at scale)."""
     manifest = Manifest.load(data_dir / split / "manifest.json")
     manifest.verify(data_dir / split)
+    reader = ShardReader(data_dir / split, manifest.shards)
+    if not with_ids:
+        return reader, None
     ids = (data_dir / split / "ids.txt").read_text().split()
-    return ShardReader(data_dir / split, manifest.shards), ids
+    if len(ids) != len(reader):
+        raise ValueError(
+            f"ids.txt has {len(ids)} entries but the {split} shards hold {len(reader)} sequences"
+        )
+    return reader, ids
+
+
+class _TrainSequences:
+    """Re-iterable (id, sequence) stream over a split, decoded lazily."""
+
+    def __init__(self, reader: ShardReader, ids: list[str], tokenizer: Tokenizer) -> None:
+        self._reader, self._ids, self._tok = reader, ids, tokenizer
+
+    def __iter__(self):
+        for i, name in enumerate(self._ids):
+            yield name, self._tok.decode(self._reader[i].tolist())
 
 
 def compute_exclusions(
@@ -62,9 +83,8 @@ def compute_exclusions(
     out_dir: Path,
 ) -> list[Path]:
     """Write the training ids homologous to ``queries`` at each identity threshold."""
-    reader, ids = _open_split(data_dir, "train")
-    tok = Tokenizer()
-    targets = {name: tok.decode(reader[i].tolist()) for i, name in enumerate(ids)}
+    reader, ids = _open_split(data_dir, "train", with_ids=True)
+    targets = _TrainSequences(reader, ids, Tokenizer())
     hits = homolog_exclusion_ids(queries, targets, searcher, tuple(identities))
     out_dir.mkdir(parents=True, exist_ok=True)
     paths = []
@@ -84,7 +104,7 @@ def train_run(
     exclude_file: Path | None = None,
 ) -> Trainer:
     tok = Tokenizer()
-    train_store, train_ids = _open_split(data_dir, "train")
+    train_store, train_ids = _open_split(data_dir, "train", with_ids=exclude_file is not None)
     excluded = set(exclude_file.read_text().split()) if exclude_file else set()
     indices = kept_indices(train_ids, excluded) if excluded else None
     seed = run.trainer.seed
@@ -137,8 +157,7 @@ def evaluate_checkpoint(
     random_init = ProteinEncoder(model_config)
 
     reference = load_reference(reference_csv)
-    names = [n for n in reference if not (singles_only and reference[n].has_multiple)]
-    names = names[: max_assays or None]
+    names = list(reference)[: max_assays or None]
     assays = [load_assay_from_zip(proteingym_zip, n, reference[n].target_seq) for n in names]
 
     scorers = {

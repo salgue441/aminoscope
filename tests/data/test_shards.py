@@ -76,3 +76,12 @@ def test_manifest_file_is_plain_json(tmp_path):
     path = tmp_path / "m.json"
     Manifest("r", {}, 1, "val", shards).save(path)
     assert json.loads(path.read_text())["release"] == "r"
+
+
+def test_digest_is_chunk_size_independent(tmp_path):
+    from plm.data import shards
+
+    path = tmp_path / "blob"
+    path.write_bytes(bytes(range(256)) * 100)
+    full = shards._digest(path)
+    assert shards._digest(path, chunk_size=7) == full

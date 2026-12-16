@@ -3,19 +3,18 @@
 from __future__ import annotations
 
 import subprocess
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Protocol
 
 import numpy as np
 
 Runner = Callable[[list[str]], None]
+Targets = Mapping[str, str] | Iterable[tuple[str, str]]
 
 
 class HomologSearcher(Protocol):
-    def search(
-        self, queries: Mapping[str, str], targets: Mapping[str, str], min_identity: float
-    ) -> set[str]:
+    def search(self, queries: Mapping[str, str], targets: Targets, min_identity: float) -> set[str]:
         """Return ids of targets with a hit to any query at or above ``min_identity``."""
 
 
@@ -35,8 +34,18 @@ def _run_subprocess(cmd: list[str]) -> None:
     subprocess.run(cmd, check=True, capture_output=True)
 
 
-def _write_fasta(path: Path, sequences: Mapping[str, str]) -> None:
-    path.write_text("".join(f">{name}\n{seq}\n" for name, seq in sequences.items()))
+def _pairs(sequences: Targets) -> Iterable[tuple[str, str]]:
+    return sequences.items() if isinstance(sequences, Mapping) else sequences
+
+
+def _write_fasta(path: Path, sequences: Targets) -> int:
+    """Stream sequences to disk; returns how many were written."""
+    count = 0
+    with path.open("w") as handle:
+        for name, seq in _pairs(sequences):
+            handle.write(f">{name}\n{seq}\n")
+            count += 1
+    return count
 
 
 class MMseqsSearcher:
@@ -47,17 +56,16 @@ class MMseqsSearcher:
         self._runner = runner or _run_subprocess
         self._threads = threads
 
-    def search(
-        self, queries: Mapping[str, str], targets: Mapping[str, str], min_identity: float
-    ) -> set[str]:
-        if not queries or not targets:
-            raise ValueError("queries and targets must not be empty")
+    def search(self, queries: Mapping[str, str], targets: Targets, min_identity: float) -> set[str]:
+        if not queries:
+            raise ValueError("queries must not be empty")
         self._workdir.mkdir(parents=True, exist_ok=True)
         query_path = self._workdir / "query.fasta"
         target_path = self._workdir / "target.fasta"
         out_path = self._workdir / "hits.tsv"
         _write_fasta(query_path, queries)
-        _write_fasta(target_path, targets)
+        if _write_fasta(target_path, targets) == 0:
+            raise ValueError("targets must not be empty")
         cmd = [
             "mmseqs",
             "easy-search",
@@ -67,6 +75,14 @@ class MMseqsSearcher:
             str(self._workdir / "tmp"),
             "--min-seq-id",
             str(min_identity),
+            # Defaults cap hits per query at 300 and favour speed; for leakage control we
+            # need every relative, so lift the cap and raise sensitivity.
+            "--max-seqs",
+            "1000000",
+            "-s",
+            "6",
+            "-e",
+            "0.001",
             "--format-output",
             "query,target,fident",
             "--threads",
@@ -79,7 +95,7 @@ class MMseqsSearcher:
 
 def homolog_exclusion_ids(
     queries: Mapping[str, str],
-    targets: Mapping[str, str],
+    targets: Targets,
     searcher: HomologSearcher,
     identities: tuple[float, ...] = (0.3, 0.5),
 ) -> dict[float, set[str]]:

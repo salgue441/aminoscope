@@ -30,6 +30,10 @@ class CheckpointStore:
         self._keep_last = keep_last
         self._permanent = set(permanent_steps or ())
 
+    @property
+    def permanent_steps(self) -> set[int]:
+        return set(self._permanent)
+
     def _path(self, step: int) -> Path:
         return self._dir / f"step-{step:08d}.pt"
 
@@ -40,9 +44,20 @@ class CheckpointStore:
     def save(self, state: dict[str, Any], step: int) -> None:
         final = self._path(step)
         tmp = final.with_suffix(".pt.tmp")
-        torch.save(state, tmp)
+        with tmp.open("wb") as handle:
+            torch.save(state, handle)
+            handle.flush()
+            os.fsync(handle.fileno())
         os.replace(tmp, final)
+        self._fsync_directory()
         self._prune()
+
+    def _fsync_directory(self) -> None:
+        fd = os.open(self._dir, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
 
     def _prune(self) -> None:
         rolling = [s for s in self.steps() if s not in self._permanent]
@@ -57,4 +72,11 @@ class CheckpointStore:
 
     def load_latest(self) -> dict[str, Any] | None:
         steps = self.steps()
-        return self.load(steps[-1]) if steps else None
+        for step in reversed(steps):
+            try:
+                return self.load(step)
+            except Exception:  # truncated or corrupt file: fall back to the previous one
+                continue
+        if steps:
+            raise RuntimeError(f"no readable checkpoint in {self._dir}")
+        return None

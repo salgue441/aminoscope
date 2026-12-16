@@ -1,3 +1,4 @@
+import dataclasses
 import json
 
 import numpy as np
@@ -28,7 +29,7 @@ class Store:
         return self.seqs[i]
 
 
-def make_trainer(tmp_path, steps=6, sink=None, val=True, **overrides):
+def make_trainer(tmp_path, steps=6, sink=None, val=True, permanent=None, dropout=0.0, **overrides):
     torch.manual_seed(0)
     cfg = TrainConfig(
         batch_size=4,
@@ -44,11 +45,11 @@ def make_trainer(tmp_path, steps=6, sink=None, val=True, **overrides):
     ds = MaskedLMDataset(Store(), TOK, 32, 0.15, seed=0)
     vds = MaskedLMDataset(Store(8), TOK, 32, 0.15, seed=1) if val else None
     return Trainer(
-        ProteinEncoder(CFG),
+        ProteinEncoder(dataclasses.replace(CFG, dropout=dropout)),
         ds,
         vds,
         cfg,
-        CheckpointStore(tmp_path / "ckpt", keep_last=2),
+        CheckpointStore(tmp_path / "ckpt", keep_last=2, permanent_steps=permanent),
         sink or MemorySink(),
         device=torch.device("cpu"),
         pad_id=TOK.pad_id,
@@ -138,3 +139,59 @@ def test_jsonl_sink_writes_one_line_per_record(tmp_path):
     sink.log(2, {"a": 2.0})
     rows = [json.loads(line) for line in path.read_text().splitlines()]
     assert rows == [{"step": 1, "a": 1.0}, {"step": 2, "a": 2.0}]
+
+
+def test_milestone_steps_are_checkpointed_even_off_the_interval(tmp_path):
+    t = make_trainer(tmp_path, steps=6, permanent={1, 4})
+    t.fit()
+    assert t.store.steps() == [1, 4, 3, 6] or t.store.steps() == [1, 3, 4, 6]
+
+
+def test_resume_is_exact_with_dropout_so_rng_state_matters(tmp_path):
+    straight = make_trainer(tmp_path / "a", steps=6, dropout=0.2)
+    straight.fit()
+    make_trainer(tmp_path / "b", steps=6, dropout=0.2).fit(stop_at=3)
+    resumed = make_trainer(tmp_path / "b", steps=6, dropout=0.2)
+    resumed.fit()
+    torch.testing.assert_close(params(straight), params(resumed))
+
+
+def test_fit_with_stop_at_zero_trains_nothing(tmp_path):
+    t = make_trainer(tmp_path, steps=6)
+    t.fit(stop_at=0)
+    assert t.step == 0 and t.store.steps() == []
+
+
+@pytest.mark.parametrize(
+    "change", [{"steps": 10}, {"grad_accum": 2}, {"seed": 5}], ids=["total_steps", "accum", "seed"]
+)
+def test_resume_rejects_incompatible_config(tmp_path, change):
+    make_trainer(tmp_path, steps=6).fit(stop_at=3)
+    steps = change.pop("steps", 6)
+    other = make_trainer(tmp_path, steps=steps, **{k: v for k, v in change.items() if k != "seed"})
+    if "seed" in change:
+        other.cfg = dataclasses.replace(other.cfg, seed=change["seed"])
+    with pytest.raises(ValueError, match="incompatible"):
+        other.fit()
+
+
+def test_resume_rejects_different_training_set_size(tmp_path):
+    make_trainer(tmp_path, steps=6).fit(stop_at=3)
+    other = make_trainer(tmp_path, steps=6)
+    other.train_ds = MaskedLMDataset(Store(10), TOK, 32, 0.15, seed=0)
+    with pytest.raises(ValueError, match="incompatible"):
+        other.fit()
+
+
+def test_validation_uses_a_fixed_subsample(tmp_path):
+    class Counting(MaskedLMDataset):
+        calls = 0
+
+        def __getitem__(self, i):
+            type(self).calls += 1
+            return super().__getitem__(i)
+
+    t = make_trainer(tmp_path, steps=1, eval_samples=3)
+    t.val_ds = Counting(Store(8), TOK, 32, 0.15, seed=1)
+    t.evaluate()
+    assert Counting.calls == 3
