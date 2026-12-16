@@ -67,3 +67,8 @@ def test_probe_with_controls_reports_three_scores():
     )  # fmt: skip
     assert set(result) == {"model", "random_init", "shuffled_labels"}
     assert result["shuffled_labels"] < 0.2
+
+
+def test_ridge_probe_requires_enough_samples():
+    with pytest.raises(ValueError, match="at least 10 samples"):
+        fit_ridge_probe(np.zeros((5, 3)), np.zeros(5), seed=0)

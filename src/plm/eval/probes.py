@@ -18,6 +18,7 @@ from sklearn.model_selection import train_test_split
 from plm.data.tokenizer import Tokenizer
 from plm.model.encoder import ProteinEncoder
 
+MIN_PROBE_SAMPLES = 10
 _HYDROPHOBIC = set("AVILMFWC")
 
 
@@ -59,6 +60,8 @@ def extract_features(
 
 def fit_ridge_probe(features: np.ndarray, targets: np.ndarray, seed: int) -> float:
     """Held-out R^2 of a ridge regression from features to targets."""
+    if len(features) < MIN_PROBE_SAMPLES:
+        raise ValueError(f"a probe needs at least {MIN_PROBE_SAMPLES} samples, got {len(features)}")
     x_tr, x_te, y_tr, y_te = train_test_split(features, targets, test_size=0.3, random_state=seed)
     probe = Ridge(alpha=1.0).fit(x_tr, y_tr)
     return float(r2_score(y_te, probe.predict(x_te)))

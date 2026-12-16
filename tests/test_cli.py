@@ -52,7 +52,7 @@ def test_build_data_command_prints_report(tmp_path, fasta, capsys):
 
 def test_train_then_eval_end_to_end(tmp_path, fasta, pg, capsys):
     cfg = tmp_path / "data.yaml"
-    cfg.write_text("min_length: 30\nval_fraction: 0.25\n")
+    cfg.write_text("min_length: 30\nval_fraction: 0.6\n")
     build(tmp_path, fasta, ["--config", str(cfg)])
     run = tmp_path / "run"
     train_args = [
@@ -76,7 +76,7 @@ def test_train_then_eval_end_to_end(tmp_path, fasta, pg, capsys):
     probe_args = [
         "probe", "--run", str(run), "--data", str(tmp_path / "d"), "--device", "cpu",
         "--model-config", str(ROOT / "configs/model/debug.yaml"),
-        "--target", "net_charge", "--n-sequences", "8",
+        "--target", "net_charge", "--n-sequences", "12",
     ]  # fmt: skip
     assert cli.main(probe_args) == 0
     assert "shuffled_labels" in capsys.readouterr().out
