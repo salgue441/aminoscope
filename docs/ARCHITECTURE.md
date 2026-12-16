@@ -14,14 +14,30 @@ FASTA ─▶ filters ─▶ cluster split ─▶ tokenizer ─▶ shards + manif
 ## Serving and visualisation
 
 ```
-checkpoints ─▶ ProfileService ─▶ FastAPI (CPU only)  ─▶ /api/profile, /data.json
-                    │
-                    └────────────▶ export_site ─▶ docs/demo (static: HTML + JS + data.json)
+browser ─▶ Next.js (:3000) ──/api/gateway/*──▶ Go gateway (:8080) ──/internal/*──▶ Python model service (:8001)
+              │                                    │                                   │
+              └─ static mode: /demo-data.json      ├─ structures (embedded PDB C-alpha) └─ checkpoints, profiles
+                                                   ├─ results.json
+                                                   └─ cache, rate limit, CORS, timeouts, request ids
 ```
 
-`ProfileService` turns a checkpoint into a per-residue constraint score (mean predicted loss over
-the 19 substitutions, rank-normalised within the protein). The viewer is a dependency-free canvas
-renderer of the C-alpha trace; the same `data.json` feeds the live server and the static export.
+| Process | Owns | Does not do |
+|---------|------|-------------|
+| Next.js `web/` | UI, routing, the data-source abstraction (HTTP or static) | Talk to Python; hold business rules |
+| Go `gateway/` | The public contract (`openapi.yaml`), caching, limits, structures, results | Run models |
+| Python `plm.serving` | What needs PyTorch: list checkpoints, compute a residue profile | Be reachable from the browser; serve files |
+
+`ProfileService` turns a checkpoint into a per-residue constraint score (mean predicted loss over the
+19 substitutions, rank-normalised within the protein). Profiles for a `(protein, step)` never change, so the
+gateway caches them (LRU, with request de-duplication) and tells clients to cache them for a year.
+If the model service is down the gateway serves stale checkpoint lists and answers `503` with a typed
+error for the rest, which the UI turns into a retry prompt.
+
+`gateway export` calls the same code path for every protein and checkpoint and writes
+`demo-data.json`, so the static site and the live site cannot drift apart.
+
+The web app follows five component levels, each importing only from the ones beneath it:
+`components/ui` (shadcn primitives) → `atoms` → `molecules` → `organisms` → `templates` → pages in `app/`.
 
 ## Layers
 
@@ -31,7 +47,7 @@ renderer of the C-alpha trace; the same `data.json` feeds the live server and th
 | Ports | `HomologSearcher`, `MutationScorer`, `MetricsSink`, `SequenceStore` | Small `Protocol`s, defined where they are consumed |
 | Adapters | `MMseqsSearcher`, `JsonlSink`, `ShardReader` | The only code that touches subprocesses or disk formats |
 | Services | `plm.workflows` | Wire components together; no logic of their own beyond wiring |
-| Interface | `plm.cli` | Argument parsing only |
+| Interface | `plm.cli`, `plm.serving.app` | Argument parsing and a thin private HTTP shell |
 
 ## Design decisions
 
@@ -49,5 +65,6 @@ renderer of the C-alpha trace; the same `data.json` feeds the live server and th
 
 ## Quality gates
 
-`ruff` lint and format, `pytest` with a 95% coverage floor (branch coverage), and an
-end-to-end CPU smoke run in CI.
+`ruff` lint and format, `pytest` with a 95% coverage floor (branch coverage), Go vet, `golangci-lint`,
+the race detector and a 95% coverage floor, `govulncheck`, ESLint, `tsc`, Vitest coverage thresholds,
+both web builds, and an end-to-end CPU smoke run in CI.

@@ -44,3 +44,13 @@ Method: test-driven development, clean code, SOLID where classes are used.
   export (`plm export-viewer`, `make demo`) baked from the first XS run into `docs/demo`.
 - Viewer caveat recorded in the UI: an untrained network also yields a colour pattern; the profile is a
   diagnostic, and it has not been validated against ProteinGym per-position data.
+
+## 2026-12-16: gateway, web app, Python reduced to the model service
+
+- Moved the public API to Go (`gateway/`): structures, results, caching, rate limiting, CORS, request
+  ids, OpenAPI. Python keeps `/internal/{health,checkpoints,profile}` and nothing else.
+- Replaced the vanilla-JS viewer with a Next.js app (`web/`) built in five component levels on shadcn/ui.
+  The same app also builds as a static site from `demo-data.json`, baked by `gateway export`.
+- Python 204 tests at 99.5%; Go 97 tests at 96.9% with `-race`; web 90 tests at 98.8% of lines.
+- Training is unaffected: the 60k-step run continues; the homolog-removed retrain starts after it.
+

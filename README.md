@@ -2,13 +2,13 @@
 
 # 🔬 aminoscope
 
-**Protein language models trained from scratch: leakage-controlled evaluation, honest baselines, and a 3D viewer that shows what the model learns as it trains.**
+**Protein language models trained from scratch: leakage-controlled evaluation, honest baselines, and a web app that shows what the model learns as it trains.**
 
-![Python](https://img.shields.io/badge/python-3.11%2B-3776ab?logo=python&logoColor=white)
-![PyTorch](https://img.shields.io/badge/PyTorch-2.x-ee4c2c?logo=pytorch&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-215%20passing-2ea44f)
-![Coverage](https://img.shields.io/badge/branch%20coverage-99%25-2ea44f)
-![Data](https://img.shields.io/badge/data-UniRef50%20%C2%B7%20ProteinGym-8957e5)
+![Python](https://img.shields.io/badge/python-3.12-3776ab?logo=python&logoColor=white)
+![Go](https://img.shields.io/badge/go-1.27-00add8?logo=go&logoColor=white)
+![Next.js](https://img.shields.io/badge/next.js-16-000000?logo=nextdotjs&logoColor=white)
+![Tests](https://img.shields.io/badge/tests-391%20passing-2ea44f)
+![Coverage](https://img.shields.io/badge/coverage-python%2099%25%20%C2%B7%20go%2097%25%20%C2%B7%20web%2099%25-2ea44f)
 
 <img src="assets/chain.svg" alt="Animated protein chain coloured from N to C terminus" width="100%">
 
@@ -20,25 +20,31 @@
 
 ## Watch a model learn
 
-Drag the checkpoint slider and every residue of a real structure recolours by how strongly the model
-expects substitutions there to be penalised. Left: an untrained network (step 1). Right: the same
-network after 20,000 steps on UniRef50. Structure shown: TEM-1 β-lactamase (PDB 1BTL).
+Step through training and every residue of a real structure is restained by how strongly the model
+resists changing it, like a histology slide: pale eosin for flexible positions, deep hematoxylin for
+constrained ones. Drag to rotate, scroll to zoom, hover for a residue, press play to run through the
+checkpoints. Structure shown: TEM-1 β-lactamase (PDB 1BTL).
+
+<img src="assets/app-viewer.png" alt="The viewer: protein picker, checkpoint slider and colour legend beside a circular eyepiece showing 1BTL" width="100%">
 
 <table>
 <tr>
-<td width="50%"><img src="assets/viewer-step-1.png" alt="Viewer at training step 1"><br><sub><b>Step 1</b>: untrained network</sub></td>
-<td width="50%"><img src="assets/viewer-step-20000.png" alt="Viewer at training step 20000"><br><sub><b>Step 20,000</b>: validation perplexity 13.40</sub></td>
+<td width="50%"><img src="assets/app-results.png" alt="The results page: dataset counts and the model comparison table"></td>
+<td width="50%" valign="top">
+
+**Results page.** Dataset counts and every model next to its baselines, with status badges for runs
+that are still training. It reads the same `results.json` the gateway serves.
+
+**Two ways to run it.** Live, against the Go gateway and the Python model service, or as a static
+site built from a baked `demo-data.json` with no backend at all.
+
+</td>
 </tr>
 </table>
 
-Open [`docs/demo/index.html`](docs/demo/index.html) through any static server
-(`python -m http.server -d docs/demo`), or run the live CPU-only API with `make serve`.
-The viewer is dependency-free (plain canvas, no CDN, no build step) and supports drag to rotate,
-wheel to zoom, hover for residue details, autoplay through checkpoints, and deep links such as
-`#1BTL&step=737`.
-
 > **Read the colours as a diagnostic, not as ground truth.** This model is small and undertrained
-> (see below). An untrained network also produces a colour pattern, which is exactly why step 1 is shown.
+> (see below). An untrained network also produces a colour pattern, which is exactly why the first
+> checkpoint is there to compare against.
 
 ## What is this?
 
@@ -82,33 +88,61 @@ the comparison needs a retrain that has not finished yet.
 - **Survives preemption:** atomic, fsync'd checkpoints with rolling retention plus permanent log-spaced
   milestones; a corrupt newest checkpoint falls back to the previous one.
 - **Runs anywhere:** CPU, CUDA or Apple MPS; `make smoke` runs the whole pipeline on CPU in seconds.
+- **Right tool per layer:** a Next.js app for the UI, a Go gateway for the public API, and Python only
+  where PyTorch is needed. The model service is private and never exposed to the browser.
 
 ## How it fits together
 
 ```mermaid
 flowchart LR
-    F[UniRef50 FASTA] --> P[filters + cluster split + tokenizer]
-    P --> S[(hashed shards + manifest)]
-    PG[ProteinGym targets] --> M[MMseqs2 30% / 50%]
-    S --> M --> X[exclude lists]
-    S --> D[masked-LM dataset] --> T[resumable trainer] --> C[(checkpoints)]
-    X -.-> D
-    C --> E[masked-marginal scoring + baselines]
-    C --> Pr[probes + controls]
-    C --> V[profile service] --> A[CPU API] --> W[3D viewer]
+    subgraph training [Python: training and evaluation]
+        F[UniRef50 FASTA] --> P[filters + cluster split + tokenizer]
+        P --> S[(hashed shards)]
+        S --> T[resumable trainer] --> C[(checkpoints)]
+        PG[ProteinGym] --> M[MMseqs2 30% / 50%] --> X[exclude lists]
+        S --> M
+        X -.-> T
+        C --> E[scoring, baselines, probes]
+    end
+    subgraph serving [Serving]
+        C --> MS[model service :8001 private]
+        MS --> GW[Go gateway :8080]
+        GW --> W[Next.js app :3000]
+    end
+    B((browser)) --> W
 ```
 
-Pure logic never touches the network, the cloud or a specific tracker. Storage, searching, metrics and
-device selection sit behind small ports. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+The browser only ever talks to Next.js, which forwards `/api/gateway/*` to the **Go gateway**. The
+gateway owns routing, caching, rate limiting, CORS, timeouts, structures and results, and calls the
+**Python model service** only to list checkpoints and compute per-residue profiles. Why it is split
+this way is written up in [ADR 0001](docs/adr/0001-gateway-and-web-architecture.md); the API is
+described in [`gateway/openapi.yaml`](gateway/openapi.yaml).
 
 ## Quick start
 
 ```bash
 git clone https://github.com/salgue441/aminoscope && cd aminoscope
-make setup      # uv sync + pre-commit hooks
-make test       # 215 tests; fails under 95% branch coverage
-make smoke      # end-to-end CPU run on synthetic data
+make setup       # uv sync + pre-commit hooks
+make test-all    # Python (204), Go (97) and web (90) suites with their coverage gates
+make smoke       # end-to-end CPU run on synthetic data
+```
 
+**Run the app** (three terminals; needs a trained run, e.g. `runs/xs`):
+
+```bash
+make model-service RUN=runs/xs   # private Python service on 127.0.0.1:8001
+make gateway                     # Go gateway on :8080
+make web                         # Next.js on http://localhost:3000
+```
+
+or with containers: `RUN_DIR=./runs/xs docker compose up --build`.
+
+**No model, no backend:** `make demo-data` bakes every protein at every checkpoint into
+`web/public/demo-data.json`, and `cd web && pnpm build:static` produces a site you can host anywhere.
+
+**Train and evaluate**
+
+```bash
 plm build-data --fasta data/raw/uniref50.fasta.gz --out data/shards/uniref50
 plm train      --data data/shards/uniref50 --out runs/xs
 plm eval       --run runs/xs --zip data/raw/DMS_ProteinGym_substitutions.zip \
@@ -117,34 +151,39 @@ plm probe      --run runs/xs --data data/shards/uniref50
 plm find-homologs --data data/shards/uniref50 --reference data/raw/DMS_substitutions.csv \
                --out runs/exclusions --workdir runs/mmseqs
 plm train      --data data/shards/uniref50 --out runs/xs-filtered --exclude runs/exclusions/exclude_30.txt
-make serve     # CPU-only API + viewer at http://127.0.0.1:8000
-make demo      # bake the static showcase into docs/demo
 ```
 
-Requires [uv](https://docs.astral.sh/uv/) and, for leakage removal, [MMseqs2](https://github.com/soedinglab/MMseqs2).
-Datasets live under `data/` and are git-ignored; only manifests are committed, so cloning stays small.
+Requires [uv](https://docs.astral.sh/uv/), Go 1.27+ and Node 24 with pnpm, and for leakage removal
+[MMseqs2](https://github.com/soedinglab/MMseqs2). Datasets live under `data/` and are git-ignored;
+only manifests are committed, so cloning stays small.
 
 ## Engineering practices
 
-- **Test-first.** Every module began with a failing test; 215 tests at 99% branch coverage, enforced at 95%
-  by pytest and CI. Property-style tests pin the properties that matter (rotary scores depend only on
+- **Test-first, in three languages.** Every module began with a failing test. Coverage is enforced in CI:
+  Python 95% branch (99% today), Go 95% statements with the race detector (97%), web thresholds on `lib`,
+  `hooks` and the four component levels (99% lines). Property-style tests pin the properties that matter (rotary scores depend only on
   relative offset; padding never changes real positions; resume is bit-exact).
 - **Reviewed.** An independent review of the whole branch found real defects (milestone checkpoints that
   were never written, resume accepting a changed config, an assay filter that silently dropped data). Each
   was fixed with a failing test first.
 - **SOLID in practice.** Narrow `Protocol` ports (`HomologSearcher`, `MutationScorer`, `MetricsSink`,
   `SequenceStore`), adapters at the edges, a thin CLI over application services.
-- **Quality gates.** `ruff` lint and format, pre-commit hooks, and CI running lint, tests and the smoke run.
+- **Quality gates.** `ruff`, `gofmt`, `golangci-lint`, `govulncheck`, ESLint and `tsc`; pre-commit hooks; CI runs
+  one job per stack plus the CPU smoke run and both web builds.
+- **Components by level.** The web app follows Atomic Design: atoms, molecules, organisms, templates and
+  pages, on top of shadcn/ui. Each level only imports from the levels below it ([web/README.md](web/README.md)).
 - **Honest reporting.** Results ship with baselines and controls; limitations are written down, not implied.
 
 ## Layout
 
 ```
-src/plm/        tokenizer, data pipeline, model, trainer, evaluation, probes, API, viewer
+src/plm/        Python: tokenizer, data pipeline, model, trainer, evaluation, probes, serving (private service)
+gateway/        Go: public API, caching, rate limiting, structures, results, static-data export
+web/            Next.js (App Router, no src/): components/{ui,atoms,molecules,organisms,templates}, app/ pages
 configs/        YAML configs: data, model, train, eval
 data/manifests/ committed manifests; everything else under data/ is git-ignored
-docs/           results, architecture notes, lab log, static demo (docs/demo)
-tests/          unit, property and integration tests
+docs/           results, architecture notes, lab log, ADRs
+tests/          Python unit, property and integration tests (Go and web tests sit beside their code)
 ```
 
 ## Roadmap
@@ -153,7 +192,8 @@ tests/          unit, property and integration tests
 |-------|-------|--------|
 | 0–3 | Scaffold, data pipeline, encoder, trainer, ProteinGym evaluation | ✅ |
 | 4 | Probes with controls | ✅ (composition probes are saturated; see results) |
-| 5 | CPU API and 3D viewer with checkpoint slider | ✅ |
+| 5 | 3D viewer with checkpoint slider | ✅ |
+| 5b | Next.js app, Go API gateway, Python reduced to the model service | ✅ |
 | 6 | Longer XS run, homolog-removed retrain, comparison | 🔨 running |
 | 7 | S and M scaling, structure-based probes (secondary structure, contacts) | ⬜ |
 
@@ -161,6 +201,6 @@ tests/          unit, property and integration tests
 
 - [UniRef50](https://www.uniprot.org/help/uniref) (release 2026_04), © UniProt Consortium, CC BY 4.0.
 - [ProteinGym](https://github.com/OATML-Markslab/ProteinGym) v1.3; check its licenses before reuse.
-- Viewer example structures (1PGA, 1BTL, 1EMA) are from the [RCSB PDB](https://www.rcsb.org); only C-alpha atoms are bundled.
+- Example structures (1PGA, 1BTL, 1EMA) are from the [RCSB PDB](https://www.rcsb.org); only C-alpha atoms are bundled in the gateway.
 
 Predictions are research outputs about mutation effects, **not clinical advice**.
