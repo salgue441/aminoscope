@@ -20,6 +20,7 @@ from plm.data.shards import Manifest, ShardReader
 from plm.data.split import ClusterSplitter
 from plm.data.tokenizer import Tokenizer
 from plm.eval.benchmark import AssayResult, evaluate_assays
+from plm.eval.probes import hydrophobic_fraction, net_charge, probe_with_controls
 from plm.eval.proteingym import load_assay_from_zip, load_reference
 from plm.eval.scoring import Blosum62Scorer, MaskedMarginalScorer
 from plm.model.config import ModelConfig
@@ -149,3 +150,38 @@ def evaluate_checkpoint(
         name: evaluate_assays(assays, scorer, singles_only=singles_only)
         for name, scorer in scorers.items()
     }
+
+
+PROBE_TARGETS = {"hydrophobic_fraction": hydrophobic_fraction, "net_charge": net_charge}
+
+
+def probe_checkpoints(
+    run_dir: Path,
+    data_dir: Path,
+    model_config: ModelConfig,
+    target: str,
+    device: torch.device,
+    layer: int = -1,
+    n_sequences: int = 500,
+    seed: int = 0,
+) -> dict[int, dict[str, float]]:
+    """Probe every saved checkpoint, so emergence across training can be plotted."""
+    if target not in PROBE_TARGETS:
+        raise ValueError(
+            f"unknown probe target {target!r}; expected one of {sorted(PROBE_TARGETS)}"
+        )
+    tok = Tokenizer()
+    reader, _ = _open_split(data_dir, "val")
+    count = min(n_sequences, len(reader))
+    sequences = [tok.decode(reader[i].tolist())[: model_config.max_len - 2] for i in range(count)]
+    torch.manual_seed(seed)
+    random_init = ProteinEncoder(model_config)
+    store = CheckpointStore(run_dir / "checkpoints")
+    results = {}
+    for step in store.steps():
+        model = ProteinEncoder(model_config)
+        model.load_state_dict(store.load(step)["model"])
+        results[step] = probe_with_controls(
+            model, random_init, tok, sequences, PROBE_TARGETS[target], layer, device, seed
+        )
+    return results

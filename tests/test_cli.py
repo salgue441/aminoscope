@@ -73,6 +73,13 @@ def test_train_then_eval_end_to_end(tmp_path, fasta, pg, capsys):
     text = report.read_text()
     assert "BLOSUM62" in text and "random-init" in text and "aminoscope" in text
     assert "Mean Spearman" in capsys.readouterr().out
+    probe_args = [
+        "probe", "--run", str(run), "--data", str(tmp_path / "d"), "--device", "cpu",
+        "--model-config", str(ROOT / "configs/model/debug.yaml"),
+        "--target", "net_charge", "--n-sequences", "8",
+    ]  # fmt: skip
+    assert cli.main(probe_args) == 0
+    assert "shuffled_labels" in capsys.readouterr().out
 
 
 def test_find_homologs_command_uses_mmseqs_adapter(tmp_path, fasta, pg, monkeypatch):

@@ -13,7 +13,14 @@ from plm.data.tokenizer import Tokenizer
 from plm.eval.benchmark import to_markdown
 from plm.eval.proteingym import load_reference
 from plm.utils.hardware import inspect_hardware, resolve_device
-from plm.workflows import build_data, compute_exclusions, evaluate_checkpoint, train_run
+from plm.workflows import (
+    PROBE_TARGETS,
+    build_data,
+    compute_exclusions,
+    evaluate_checkpoint,
+    probe_checkpoints,
+    train_run,
+)
 
 _CONFIGS = Path(__file__).resolve().parents[2] / "configs"
 
@@ -56,6 +63,15 @@ def _parser() -> argparse.ArgumentParser:
     ev.add_argument("--eval-config", type=Path, default=_CONFIGS / "eval/default.yaml")
     ev.add_argument("--device", default="auto")
     ev.add_argument("--report", type=Path, default=None)
+
+    pr = sub.add_parser("probe", help="linear probes with controls across checkpoints")
+    pr.add_argument("--run", type=Path, required=True)
+    pr.add_argument("--data", type=Path, required=True)
+    pr.add_argument("--model-config", type=Path, default=_CONFIGS / "model/xs.yaml")
+    pr.add_argument("--target", choices=sorted(PROBE_TARGETS), default="hydrophobic_fraction")
+    pr.add_argument("--layer", type=int, default=-1)
+    pr.add_argument("--n-sequences", type=int, default=500)
+    pr.add_argument("--device", default="auto")
     return parser
 
 
@@ -118,7 +134,25 @@ def _cmd_eval(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_probe(args: argparse.Namespace) -> int:
+    model_cfg = model_config(load_yaml(args.model_config), Tokenizer().vocab_size)
+    results = probe_checkpoints(
+        args.run,
+        args.data,
+        model_cfg,
+        args.target,
+        resolve_device(args.device),
+        layer=args.layer,
+        n_sequences=args.n_sequences,
+    )
+    print("step\tmodel\trandom_init\tshuffled_labels")
+    for step, r in results.items():
+        print(f"{step}\t{r['model']:.3f}\t{r['random_init']:.3f}\t{r['shuffled_labels']:.3f}")
+    return 0
+
+
 _COMMANDS = {
+    "probe": _cmd_probe,
     "hardware": _cmd_hardware,
     "build-data": _cmd_build_data,
     "find-homologs": _cmd_find_homologs,

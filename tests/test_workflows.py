@@ -12,6 +12,7 @@ from plm.workflows import (
     build_data,
     compute_exclusions,
     evaluate_checkpoint,
+    probe_checkpoints,
     train_run,
 )
 
@@ -113,3 +114,18 @@ def test_evaluate_checkpoint_reports_model_and_baselines(tmp_path, data_dir):
     results = evaluate_checkpoint(out, MODEL, zpath, ref, torch.device("cpu"), batch_size=4)
     assert set(results) == {"aminoscope", "random-init", "BLOSUM62"}
     assert results["aminoscope"][0].assay_id == "demo"
+
+
+def test_probe_checkpoints_scans_every_saved_step(tmp_path, data_dir):
+    out = tmp_path / "run"
+    train_run(data_dir, out, MODEL, run_cfg(), torch.device("cpu"))
+    result = probe_checkpoints(
+        out, data_dir, MODEL, "hydrophobic_fraction", torch.device("cpu"), n_sequences=40
+    )
+    assert sorted(result) == [2, 4]
+    assert set(result[4]) == {"model", "random_init", "shuffled_labels"}
+
+
+def test_probe_checkpoints_rejects_unknown_target(tmp_path, data_dir):
+    with pytest.raises(ValueError, match="target"):
+        probe_checkpoints(tmp_path, data_dir, MODEL, "nope", torch.device("cpu"))
