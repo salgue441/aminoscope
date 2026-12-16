@@ -21,3 +21,16 @@ Method: test-driven development, clean code, SOLID where classes are used.
   SHA-256 `3a83766254ac9ac9984ec25cb73c6e010ea4418f5e35f143933e6b6e6473b921`.
   Reference table: `data/raw/DMS_substitutions.csv`.
 - Both files are git-ignored; the pinned release ids and hashes live here and in the manifest.
+
+## 2026-12-15/16 — Pipeline built, first model trained
+
+- Built test-first (180 tests, 99.4% branch coverage, 95% gate in pytest and CI).
+- An independent review found real defects, all fixed with failing tests first: milestone
+  checkpoints were never written; resume accepted a changed schedule; `singles_only` dropped
+  whole assays; MMseqs defaults would have truncated homolog hits; streaming/memory hazards.
+- Full UniRef50 sharded in 29 min: 39,486,845 train / 198,359 val clusters, 10.31B residues.
+  Note: the UniRef50 file is ordered longest-first, so `--limit` gives a biased slice.
+- XS (7.9M params) trained 20k steps in 2h04m: val perplexity 13.40 (unigram baseline 18.04).
+- ProteinGym mean Spearman: model 0.034, random-init 0.016, BLOSUM62 0.202. Undertrained.
+- Known gaps: no homolog-removed run yet; `build-data` is not resumable and keeps all ids in
+  memory; composition probes are saturated by random-init features.

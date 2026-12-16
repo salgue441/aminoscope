@@ -6,7 +6,7 @@
 
 ![Python](https://img.shields.io/badge/python-3.11%2B-3776ab?logo=python&logoColor=white)
 ![PyTorch](https://img.shields.io/badge/PyTorch-2.x-ee4c2c?logo=pytorch&logoColor=white)
-![Status](https://img.shields.io/badge/status-foundation%20in%20progress-orange)
+![Status](https://img.shields.io/badge/status-first%20model%20trained-blue)
 ![Data](https://img.shields.io/badge/data-UniRef50%20%C2%B7%20ProteinGym-2ea44f)
 
 <img src="assets/chain.svg" alt="Animated protein chain coloured from N to C terminus" width="100%">
@@ -36,38 +36,49 @@ Results are served through a CPU-only API and a 3D web viewer with a checkpoint 
 
 ## Results
 
-> Training has not started yet. This section fills in as runs complete; nothing here is estimated or invented.
+Measured on one laptop GPU; full detail and caveats in [docs/RESULTS.md](docs/RESULTS.md).
 
-| Model | Params | Tokens | Val. loss | ProteinGym Spearman (all) | Spearman (homologs removed) |
-|-------|-------:|-------:|----------:|--------------------------:|----------------------------:|
-| Random init | – | – | ⏳ | ⏳ | ⏳ |
-| BLOSUM62 baseline | – | – | – | ⏳ | ⏳ |
-| aminoscope-XS | ~8M | ⏳ | ⏳ | ⏳ | ⏳ |
+| Model | Params | Tokens | Val. perplexity | ProteinGym Spearman (all) | Spearman (homologs removed) |
+|-------|-------:|-------:|----------------:|--------------------------:|----------------------------:|
+| Random init | 7.9M | 0 | – | 0.016 | ⏳ |
+| BLOSUM62 baseline | – | – | – | 0.202 | – |
+| aminoscope-XS (20k steps) | 7.9M | ~0.3B | 13.40 | 0.034 | ⏳ |
 | aminoscope-S | ~25M | ⏳ | ⏳ | ⏳ | ⏳ |
 | aminoscope-M | ~85M | ⏳ | ⏳ | ⏳ | ⏳ |
 
-Planned figures: scaling curves, probe emergence across checkpoints, and per-residue mutation heatmaps drawn on the 3D chain.
+The first model is **undertrained** (about 3% of one epoch): it beats an untrained network but loses
+clearly to BLOSUM62. Homolog-removed numbers need the MMseqs2 search and a retrain, which have not run yet.
 
 ## Roadmap
 
 | Phase | Scope | Status |
 |-------|-------|--------|
-| 0 | Scaffold, tooling, CI, hardware probe | ✅ done locally, CI pending first push |
-| 1 | Data pipeline: tokenizer, filters, split, leakage removal, shards, dataset | 🔨 next |
-| 2 | Encoder, trainer, checkpoints, resume | ⬜ |
-| 3 | ProteinGym evaluation and baselines | ⬜ |
-| 4+ | Scaling grid, probes, API, 3D viewer, write-up | ⬜ |
+| 0 | Scaffold, tooling, CI, hardware probe | ✅ |
+| 1 | Data pipeline: tokenizer, filters, split, leakage tooling, shards, dataset | ✅ full UniRef50 sharded |
+| 2 | Encoder, trainer, checkpoints, exact resume | ✅ XS trained |
+| 3 | ProteinGym evaluation and baselines | ✅ |
+| 4 | Probes with controls | ✅ composition probes (saturated, see results) |
+| 5 | Homolog-removed runs, scaling grid (S, M), structure-based probes | ⬜ |
+| 6 | CPU API and 3D viewer | ⬜ |
 
 ## Quick start
 
 ```bash
 git clone https://github.com/salgue441/aminoscope && cd aminoscope
 make setup      # uv sync + pre-commit hooks
-make test       # unit tests
-make smoke      # report device and memory
+make test       # unit + integration tests, fails under 95% coverage
+make smoke      # end-to-end CPU run on synthetic data
+
+plm build-data --fasta data/raw/uniref50.fasta.gz --out data/shards/uniref50
+plm train --data data/shards/uniref50 --out runs/xs
+plm eval  --run runs/xs --zip data/raw/DMS_ProteinGym_substitutions.zip --reference data/raw/DMS_substitutions.csv
+plm probe --run runs/xs --data data/shards/uniref50
+plm find-homologs --data data/shards/uniref50 --reference data/raw/DMS_substitutions.csv \
+    --out runs/exclusions --workdir runs/mmseqs      # then: plm train --exclude runs/exclusions/exclude_30.txt
 ```
 
 Requires [uv](https://docs.astral.sh/uv/) and, for leakage removal, [MMseqs2](https://github.com/soedinglab/MMseqs2).
+Datasets live under `data/` and are git-ignored; only manifests are committed.
 
 ## Layout
 
@@ -75,7 +86,7 @@ Requires [uv](https://docs.astral.sh/uv/) and, for leakage removal, [MMseqs2](ht
 src/plm/        tokenizer, data pipeline, model, trainer, evaluation
 configs/        YAML configs: data, model, train, eval
 data/manifests/ committed manifests: release id, filters, counts, shard hashes
-docs/           lab log (LOG.md) and data provenance
+docs/           lab log, results, architecture notes
 tests/          unit, property and integration tests
 ```
 
