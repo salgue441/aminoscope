@@ -45,6 +45,7 @@ def _parser() -> argparse.ArgumentParser:
     fh.add_argument("--workdir", type=Path, required=True)
     fh.add_argument("--identities", type=float, nargs="+", default=[0.3, 0.5])
     fh.add_argument("--threads", type=int, default=8)
+    fh.add_argument("--memory-limit", default="24G", help="MMseqs2 --split-memory-limit")
 
     tr = sub.add_parser("train", help="train (or resume) a model")
     tr.add_argument("--data", type=Path, required=True)
@@ -89,7 +90,7 @@ def _cmd_build_data(args: argparse.Namespace) -> int:
 
 def _cmd_find_homologs(args: argparse.Namespace) -> int:
     queries = {name: e.target_seq for name, e in load_reference(args.reference).items()}
-    searcher = MMseqsSearcher(args.workdir, threads=args.threads)
+    searcher = MMseqsSearcher(args.workdir, threads=args.threads, memory_limit=args.memory_limit)
     paths = compute_exclusions(args.data, queries, searcher, args.identities, args.out)
     for path in paths:
         print(f"{path}: {len(path.read_text().split())} ids")

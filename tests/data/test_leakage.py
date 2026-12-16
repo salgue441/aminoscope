@@ -94,3 +94,11 @@ def test_searcher_lifts_mmseqs_hit_caps_so_homologs_are_not_truncated(tmp_path):
     MMseqsSearcher(runner=runner, workdir=tmp_path).search({"q": "M"}, {"t": "M"}, 0.3)
     cmd = runner.calls[0]
     assert int(cmd[cmd.index("--max-seqs") + 1]) >= 100_000
+
+
+def test_searcher_passes_memory_limit_to_mmseqs(tmp_path):
+    runner = FakeRunner("")
+    searcher = MMseqsSearcher(runner=runner, workdir=tmp_path, memory_limit="20G")
+    searcher.search({"q": "M"}, {"t": "M"}, 0.3)
+    cmd = runner.calls[0]
+    assert cmd[cmd.index("--split-memory-limit") + 1] == "20G"

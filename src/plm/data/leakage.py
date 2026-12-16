@@ -54,10 +54,17 @@ def _write_fasta(path: Path, sequences: Targets) -> int:
 class MMseqsSearcher:
     """Adapter that shells out to MMseqs2 ``easy-search``."""
 
-    def __init__(self, workdir: Path, runner: Runner | None = None, threads: int = 8) -> None:
+    def __init__(
+        self,
+        workdir: Path,
+        runner: Runner | None = None,
+        threads: int = 8,
+        memory_limit: str = "24G",
+    ) -> None:
         self._workdir = Path(workdir)
         self._runner = runner or _run_subprocess
         self._threads = threads
+        self._memory_limit = memory_limit
 
     def search(
         self, queries: Mapping[str, str], targets: Targets, min_identity: float
@@ -92,6 +99,8 @@ class MMseqsSearcher:
             "query,target,fident",
             "--threads",
             str(self._threads),
+            "--split-memory-limit",
+            self._memory_limit,
         ]
         # cmd[4] is the output path: kept stable because tests and adapters rely on it.
         self._runner(cmd)

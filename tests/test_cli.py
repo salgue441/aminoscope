@@ -106,3 +106,23 @@ def test_find_homologs_command_uses_mmseqs_adapter(tmp_path, fasta, pg, monkeypa
 def test_unknown_command_exits(capsys):
     with pytest.raises(SystemExit):
         cli.main(["nope"])
+
+
+def test_find_homologs_accepts_memory_and_thread_options(tmp_path, fasta, pg, monkeypatch):
+    build(tmp_path, fasta)
+    seen = []
+
+    def fake_run(cmd):
+        seen.append(cmd)
+        Path(cmd[4]).write_text("")
+
+    monkeypatch.setattr("plm.data.leakage._run_subprocess", fake_run)
+    args = [
+        "find-homologs", "--data", str(tmp_path / "d"), "--reference", str(pg[1]),
+        "--out", str(tmp_path / "ex"), "--workdir", str(tmp_path / "w"),
+        "--memory-limit", "8G", "--threads", "3",
+    ]  # fmt: skip
+    assert cli.main(args) == 0
+    cmd = seen[0]
+    assert cmd[cmd.index("--split-memory-limit") + 1] == "8G"
+    assert cmd[cmd.index("--threads") + 1] == "3"
