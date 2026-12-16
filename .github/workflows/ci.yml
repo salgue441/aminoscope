@@ -6,6 +6,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
       - run: uv sync --frozen
       - run: make lint
-      - run: make test
+      - name: Tests (fails below 95% coverage)
+        run: make test
+      - name: End-to-end smoke on CPU
+        run: make smoke
