@@ -1,0 +1,11 @@
+data/raw/
+data/shards/
+*.pt
+.env
+.venv/
+__pycache__/
+.ruff_cache/
+.pytest_cache/
+wandb/
+mlruns/
+runs/
