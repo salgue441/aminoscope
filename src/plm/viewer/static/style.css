@@ -37,3 +37,4 @@ output { display: block; font-variant-numeric: tabular-nums; font-size: 13px; co
 .strip b.hot { outline: 1px solid #fff; }
 footer { color: var(--muted); font-size: 12px; max-width: 1200px; margin: 0 auto; padding: 8px 32px 32px; }
 @media (max-width: 900px) { main { grid-template-columns: 1fr; padding: 12px 16px; } header, footer { padding-left: 16px; padding-right: 16px; } }
+.hint { display: block; margin-top: 6px; color: var(--muted); font-size: 12px; }

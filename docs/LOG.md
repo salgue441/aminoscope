@@ -34,3 +34,13 @@ Method: test-driven development, clean code, SOLID where classes are used.
 - ProteinGym mean Spearman: model 0.034, random-init 0.016, BLOSUM62 0.202. Undertrained.
 - Known gaps: no homolog-removed run yet; `build-data` is not resumable and keeps all ids in
   memory; composition probes are saturated by random-init features.
+
+## 2026-12-16 — Homolog search, API and 3D viewer
+
+- MMseqs2 (-s 6, max-seqs 1,000,000, one run at 30% serving both thresholds): 35 min.
+  375,925 training sequences (0.95%) >=30% identical to a ProteinGym target; 67,356 (0.17%) >=50%.
+- Long XS run (60k steps, `configs/train/xs-long.yaml`) started; the homolog-removed retrain waits for it.
+- Added the CPU-only API (`plm serve`), the dependency-free 3D viewer with a checkpoint slider, and a static
+  export (`plm export-viewer`, `make demo`) baked from the first XS run into `docs/demo`.
+- Viewer caveat recorded in the UI: an untrained network also yields a colour pattern; the profile is a
+  diagnostic, and it has not been validated against ProteinGym per-position data.

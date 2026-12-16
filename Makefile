@@ -1,4 +1,4 @@
-.PHONY: setup lint format test cov smoke
+.PHONY: setup lint format test cov smoke demo serve
 setup:
 	uv sync
 	uv run pre-commit install
@@ -28,3 +28,11 @@ smoke:
 		--model-config configs/model/debug.yaml --train-config configs/train/debug.yaml
 	uv run plm probe --run $(SMOKE_DIR)/run --data $(SMOKE_DIR)/data --device cpu \
 		--model-config configs/model/debug.yaml --n-sequences 20
+
+# Bake the static showcase from a trained run (default: the first XS run).
+RUN ?= runs/xs
+demo:
+	uv run plm export-viewer --run $(RUN) --model-config configs/model/xs.yaml --out docs/demo
+
+serve:
+	uv run plm serve --run $(RUN) --model-config configs/model/xs.yaml

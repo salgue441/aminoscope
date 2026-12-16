@@ -11,6 +11,18 @@ FASTA ─▶ filters ─▶ cluster split ─▶ tokenizer ─▶ shards + manif
                       probes (model / random-init / shuffled) ─▶ per-checkpoint scores
 ```
 
+## Serving and visualisation
+
+```
+checkpoints ─▶ ProfileService ─▶ FastAPI (CPU only)  ─▶ /api/profile, /data.json
+                    │
+                    └────────────▶ export_site ─▶ docs/demo (static: HTML + JS + data.json)
+```
+
+`ProfileService` turns a checkpoint into a per-residue constraint score (mean predicted loss over
+the 19 substitutions, rank-normalised within the protein). The viewer is a dependency-free canvas
+renderer of the C-alpha trace; the same `data.json` feeds the live server and the static export.
+
 ## Layers
 
 | Layer | Package | Rule |

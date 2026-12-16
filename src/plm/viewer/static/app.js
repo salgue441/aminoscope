@@ -44,7 +44,7 @@ function project(p, w, h) {
   const cy = Math.cos(state.yaw), sy = Math.sin(state.yaw), cp = Math.cos(state.pitch), sp = Math.sin(state.pitch);
   const x1 = p[0] * cy + p[2] * sy, z1 = -p[0] * sy + p[2] * cy;
   const y2 = p[1] * cp - z1 * sp, z2 = p[1] * sp + z1 * cp;
-  const scale = Math.min(w, h) * 0.42 * state.zoom, persp = 1 / (1 - z2 * 0.35);
+  const scale = Math.min(w, h) * 0.5 * state.zoom, persp = 1 / (1 - z2 * 0.35);
   return { x: w / 2 + x1 * scale * persp, y: h / 2 + y2 * scale * persp, z: z2, s: persp };
 }
 
@@ -155,6 +155,19 @@ setInterval(() => {
   setCkpt(state.ckpt + 1);
 }, 900);
 
+// Deep links: #1BTL&step=20000 selects a protein and the checkpoint nearest to a step.
+function applyHash() {
+  const parts = location.hash.slice(1).split("&");
+  const wanted = state.data.proteins.find((p) => p.name === parts[0]) || state.data.proteins[0];
+  const stepPart = parts.find((p) => p.startsWith("step="));
+  if (stepPart) {
+    const target = +stepPart.slice(5), steps = state.data.checkpoints.map((c) => c.step);
+    setCkpt(steps.reduce((best, s, i) => (Math.abs(s - target) < Math.abs(steps[best] - target) ? i : best), 0));
+  }
+  if (parts.includes("still")) state.idle = false;
+  selectProtein(wanted.name);
+}
+
 fetch("data.json").then((r) => r.json()).then((data) => {
   state.data = data;
   $("slider").max = data.checkpoints.length - 1;
@@ -165,6 +178,6 @@ fetch("data.json").then((r) => r.json()).then((data) => {
     b.onclick = () => selectProtein(p.name);
     $("proteins").appendChild(b);
   });
-  selectProtein(data.proteins[0].name);
+  applyHash();
   requestAnimationFrame(frame);
 }).catch(() => { $("readout").textContent = "Could not load data.json"; });
