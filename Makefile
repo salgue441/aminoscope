@@ -1,4 +1,4 @@
-.PHONY: setup lint format test cov smoke model-service gateway web demo-data test-all
+.PHONY: setup lint format test cov smoke model-service gateway web demo-data test-all gateway-test gateway-lint web-test web-build
 setup:
 	uv sync
 	uv run pre-commit install
@@ -45,6 +45,18 @@ web:
 demo-data:
 	cd gateway && MODEL_URL=http://127.0.0.1:8001 go run ./cmd/gateway export -out ../web/public/demo-data.json
 
-test-all: test
-	cd gateway && go test -race ./...
-	cd web && pnpm test
+# 95% merged statement coverage across the gateway, as for the Python package.
+gateway-test:
+	cd gateway && go vet ./... && go test -race -covermode=atomic -coverpkg=./... -coverprofile=cover.out ./...
+	cd gateway && go tool cover -func=cover.out | awk '/^total:/ { gsub("%","",$$3); print "gateway coverage: " $$3 "%"; if ($$3+0 < 95) exit 1 }'
+
+gateway-lint:
+	cd gateway && test -z "$$(gofmt -l .)" && golangci-lint run ./...
+
+web-test:
+	cd web && pnpm lint && pnpm typecheck && pnpm coverage
+
+web-build:
+	cd web && pnpm build && pnpm build:static
+
+test-all: test gateway-test web-test

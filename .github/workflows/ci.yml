@@ -1,0 +1,66 @@
+name: ci
+on: [push, pull_request]
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - run: make lint
+      - name: Tests (fail below 95% coverage)
+        run: make test
+      - name: End-to-end smoke on CPU
+        run: make smoke
+
+  gateway:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: gateway
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: gateway/go.mod
+          cache-dependency-path: gateway/go.sum
+      - name: Formatting
+        run: test -z "$(gofmt -l .)"
+      - uses: golangci/golangci-lint-action@v6
+        with:
+          working-directory: gateway
+      - name: Vet, race detector and coverage (fail below 95%)
+        run: |
+          go vet ./...
+          go test -race -covermode=atomic -coverpkg=./... -coverprofile=cover.out ./...
+          go tool cover -func=cover.out | awk '/^total:/ { gsub("%","",$3); if ($3+0 < 95) { print "coverage " $3 "% is below 95%"; exit 1 } }'
+      - name: Vulnerability scan
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - name: Unit tests (fail below the coverage thresholds)
+        run: pnpm coverage
+      - name: Build (gateway mode)
+        run: pnpm build
+      - name: Build (static showcase, no backend)
+        run: pnpm build:static

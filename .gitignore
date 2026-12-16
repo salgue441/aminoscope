@@ -29,3 +29,14 @@ __pycache__/
 .pytest_cache/
 .coverage
 htmlcov/
+
+# Go gateway
+gateway/cover.out
+gateway/bin/
+
+# Web app
+web/node_modules/
+web/.next/
+web/out/
+web/coverage/
+web/*.tsbuildinfo

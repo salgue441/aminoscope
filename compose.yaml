@@ -1,0 +1,32 @@
+# Three processes: browser -> web (Next.js) -> gateway (Go) -> model (Python, private).
+# Only `web` and `gateway` publish ports; `model` is reachable from the gateway alone.
+#
+#   RUN_DIR=./runs/xs docker compose up --build
+services:
+  model:
+    build:
+      context: .
+      dockerfile: Dockerfile.model
+    volumes:
+      - ${RUN_DIR:-./runs/xs}:/run-dir:ro
+    expose: ["8001"]
+
+  gateway:
+    build: ./gateway
+    environment:
+      GATEWAY_ADDR: ":8080"
+      MODEL_URL: http://model:8001
+      RESULTS_PATH: /data/results.json
+      CORS_ORIGINS: http://localhost:3000
+    volumes:
+      - ./docs/results.json:/data/results.json:ro
+    ports: ["8080:8080"]
+    depends_on: [model]
+
+  web:
+    build:
+      context: ./web
+      args:
+        GATEWAY_URL: http://gateway:8080
+    ports: ["3000:3000"]
+    depends_on: [gateway]
