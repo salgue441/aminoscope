@@ -42,9 +42,9 @@ def _write_fasta(path: Path, sequences: Mapping[str, str]) -> None:
 class MMseqsSearcher:
     """Adapter that shells out to MMseqs2 ``easy-search``."""
 
-    def __init__(self, workdir: Path, runner: Runner = _run_subprocess, threads: int = 8) -> None:
+    def __init__(self, workdir: Path, runner: Runner | None = None, threads: int = 8) -> None:
         self._workdir = Path(workdir)
-        self._runner = runner
+        self._runner = runner or _run_subprocess
         self._threads = threads
 
     def search(

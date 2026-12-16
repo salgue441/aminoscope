@@ -1,0 +1,100 @@
+import random
+import zipfile
+from pathlib import Path
+
+import pytest
+
+from plm import cli
+
+ROOT = Path(__file__).resolve().parents[1]
+AA = "ACDEFGHIKLMNPQRSTVWY"
+WT = "MKVLAAGIVGLLKVLAAGIVMKVLAAGIVGLLKVLAAGIV"
+
+
+@pytest.fixture
+def fasta(tmp_path):
+    rng = random.Random(0)
+    seqs = ("".join(rng.choice(AA) for _ in range(40)) for _ in range(40))
+    path = tmp_path / "u.fasta"
+    path.write_text("".join(f">UniRef50_{i}\n{s}\n" for i, s in enumerate(seqs)))
+    return path
+
+
+@pytest.fixture
+def pg(tmp_path):
+    csv = "mutant,mutated_sequence,DMS_score\n" + "\n".join(
+        f"{WT[i]}{i + 1}A,x,{i % 7}" for i in range(len(WT)) if WT[i] != "A"
+    )
+    zpath = tmp_path / "pg.zip"
+    with zipfile.ZipFile(zpath, "w") as z:
+        z.writestr("DMS_ProteinGym_substitutions/demo.csv", csv + "\n")
+    ref = tmp_path / "ref.csv"
+    ref.write_text(f"DMS_id,target_seq,includes_multiple_mutants\ndemo,{WT},False\n")
+    return zpath, ref
+
+
+def build(tmp_path, fasta, extra=()):
+    args = ["build-data", "--fasta", str(fasta), "--out", str(tmp_path / "d"), *extra]
+    return cli.main(args)
+
+
+def test_hardware_command(capsys):
+    assert cli.main(["hardware", "--device", "cpu"]) == 0
+    assert "device=cpu" in capsys.readouterr().out
+
+
+def test_build_data_command_prints_report(tmp_path, fasta, capsys):
+    cfg = tmp_path / "data.yaml"
+    cfg.write_text("min_length: 30\nval_fraction: 0.25\n")
+    assert build(tmp_path, fasta, ["--config", str(cfg), "--limit", "30"]) == 0
+    assert "seen=30" in capsys.readouterr().out
+
+
+def test_train_then_eval_end_to_end(tmp_path, fasta, pg, capsys):
+    cfg = tmp_path / "data.yaml"
+    cfg.write_text("min_length: 30\nval_fraction: 0.25\n")
+    build(tmp_path, fasta, ["--config", str(cfg)])
+    run = tmp_path / "run"
+    train_args = [
+        "train", "--data", str(tmp_path / "d"), "--out", str(run), "--device", "cpu",
+        "--model-config", str(ROOT / "configs/model/debug.yaml"),
+        "--train-config", str(ROOT / "configs/train/debug.yaml"),
+        "--max-steps", "6",
+    ]  # fmt: skip
+    assert cli.main(train_args) == 0
+    zpath, ref = pg
+    report = tmp_path / "report.md"
+    eval_args = [
+        "eval", "--run", str(run), "--zip", str(zpath), "--reference", str(ref),
+        "--model-config", str(ROOT / "configs/model/debug.yaml"),
+        "--device", "cpu", "--report", str(report),
+    ]  # fmt: skip
+    assert cli.main(eval_args) == 0
+    text = report.read_text()
+    assert "BLOSUM62" in text and "random-init" in text and "aminoscope" in text
+    assert "Mean Spearman" in capsys.readouterr().out
+
+
+def test_find_homologs_command_uses_mmseqs_adapter(tmp_path, fasta, pg, monkeypatch):
+    build(tmp_path, fasta)
+    _, ref = pg
+    calls = []
+
+    def fake_run(cmd):
+        calls.append(cmd)
+        Path(cmd[4]).write_text("demo\tUniRef50_0\t0.9\n")
+
+    monkeypatch.setattr("plm.data.leakage._run_subprocess", fake_run)
+    out = tmp_path / "ex"
+    args = [
+        "find-homologs", "--data", str(tmp_path / "d"), "--reference", str(ref),
+        "--out", str(out), "--identities", "0.3", "0.5", "--workdir", str(tmp_path / "w"),
+    ]  # fmt: skip
+    assert cli.main(args) == 0
+    assert (out / "exclude_30.txt").read_text().split() == ["UniRef50_0"]
+    assert len(calls) == 2
+
+
+def test_unknown_command_exits(capsys):
+    with pytest.raises(SystemExit):
+        cli.main(["nope"])

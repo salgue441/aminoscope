@@ -1,0 +1,7 @@
+release: UniRef50_2026_04
+min_length: 30
+max_length: 1022
+max_ambiguous_fraction: 0.05
+val_fraction: 0.005
+seed: 0
+shard_residues: 50000000

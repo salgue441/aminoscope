@@ -1,0 +1,151 @@
+"""Application services that wire the pure components together.
+
+The command-line interface is a thin layer over these functions.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+
+import torch
+
+from plm.config import DataConfig, RunConfig
+from plm.data.build import BuildReport, build_split_shards
+from plm.data.dataset import MaskedLMDataset
+from plm.data.fasta import iter_fasta
+from plm.data.filters import FilterConfig, SequenceFilter
+from plm.data.leakage import HomologSearcher, homolog_exclusion_ids, kept_indices
+from plm.data.shards import Manifest, ShardReader
+from plm.data.split import ClusterSplitter
+from plm.data.tokenizer import Tokenizer
+from plm.eval.benchmark import AssayResult, evaluate_assays
+from plm.eval.proteingym import load_assay_from_zip, load_reference
+from plm.eval.scoring import Blosum62Scorer, MaskedMarginalScorer
+from plm.model.config import ModelConfig
+from plm.model.encoder import ProteinEncoder
+from plm.train.checkpoint import CheckpointStore, log_spaced_steps
+from plm.train.tracking import JsonlSink
+from plm.train.trainer import Trainer
+
+
+def build_data(
+    fasta: Path, out_dir: Path, config: DataConfig, limit: int | None = None
+) -> BuildReport:
+    seq_filter = SequenceFilter(
+        FilterConfig(config.min_length, config.max_length, config.max_ambiguous_fraction)
+    )
+    return build_split_shards(
+        iter_fasta(fasta, limit=limit),
+        out_dir=out_dir,
+        tokenizer=Tokenizer(),
+        seq_filter=seq_filter,
+        splitter=ClusterSplitter(config.val_fraction, config.seed),
+        release=config.release,
+        max_residues_per_shard=config.shard_residues,
+    )
+
+
+def _open_split(data_dir: Path, split: str) -> tuple[ShardReader, list[str]]:
+    manifest = Manifest.load(data_dir / split / "manifest.json")
+    manifest.verify(data_dir / split)
+    ids = (data_dir / split / "ids.txt").read_text().split()
+    return ShardReader(data_dir / split, manifest.shards), ids
+
+
+def compute_exclusions(
+    data_dir: Path,
+    queries: Mapping[str, str],
+    searcher: HomologSearcher,
+    identities: Sequence[float],
+    out_dir: Path,
+) -> list[Path]:
+    """Write the training ids homologous to ``queries`` at each identity threshold."""
+    reader, ids = _open_split(data_dir, "train")
+    tok = Tokenizer()
+    targets = {name: tok.decode(reader[i].tolist()) for i, name in enumerate(ids)}
+    hits = homolog_exclusion_ids(queries, targets, searcher, tuple(identities))
+    out_dir.mkdir(parents=True, exist_ok=True)
+    paths = []
+    for identity in identities:
+        path = out_dir / f"exclude_{round(identity * 100)}.txt"
+        path.write_text("".join(f"{name}\n" for name in sorted(hits[identity])))
+        paths.append(path)
+    return paths
+
+
+def train_run(
+    data_dir: Path,
+    out_dir: Path,
+    model_config: ModelConfig,
+    run: RunConfig,
+    device: torch.device,
+    exclude_file: Path | None = None,
+) -> Trainer:
+    tok = Tokenizer()
+    train_store, train_ids = _open_split(data_dir, "train")
+    excluded = set(exclude_file.read_text().split()) if exclude_file else set()
+    indices = kept_indices(train_ids, excluded) if excluded else None
+    seed = run.trainer.seed
+    train_ds = MaskedLMDataset(
+        train_store, tok, model_config.max_len, run.mask_prob, seed, indices=indices
+    )
+    val_store, _ = _open_split(data_dir, "val")
+    val_ds = (
+        MaskedLMDataset(val_store, tok, model_config.max_len, run.mask_prob, seed + 1)
+        if len(val_store)
+        else None
+    )
+    torch.manual_seed(seed)
+    store = CheckpointStore(
+        out_dir / "checkpoints",
+        keep_last=run.keep_last,
+        permanent_steps=set(log_spaced_steps(run.trainer.total_steps, run.milestones)),
+    )
+    trainer = Trainer(
+        ProteinEncoder(model_config),
+        train_ds,
+        val_ds,
+        run.trainer,
+        store,
+        JsonlSink(out_dir / "metrics.jsonl"),
+        device,
+        tok.pad_id,
+    )
+    trainer.fit()
+    return trainer
+
+
+def evaluate_checkpoint(
+    run_dir: Path,
+    model_config: ModelConfig,
+    proteingym_zip: Path,
+    reference_csv: Path,
+    device: torch.device,
+    batch_size: int = 16,
+    singles_only: bool = True,
+    max_assays: int = 0,
+) -> dict[str, list[AssayResult]]:
+    state = CheckpointStore(run_dir / "checkpoints").load_latest()
+    if state is None:
+        raise FileNotFoundError(f"no checkpoint under {run_dir / 'checkpoints'}")
+    tok = Tokenizer()
+    trained = ProteinEncoder(model_config)
+    trained.load_state_dict(state["model"])
+    torch.manual_seed(0)
+    random_init = ProteinEncoder(model_config)
+
+    reference = load_reference(reference_csv)
+    names = [n for n in reference if not (singles_only and reference[n].has_multiple)]
+    names = names[: max_assays or None]
+    assays = [load_assay_from_zip(proteingym_zip, n, reference[n].target_seq) for n in names]
+
+    scorers = {
+        "aminoscope": MaskedMarginalScorer(trained, tok, device, batch_size),
+        "random-init": MaskedMarginalScorer(random_init, tok, device, batch_size),
+        "BLOSUM62": Blosum62Scorer(),
+    }
+    return {
+        name: evaluate_assays(assays, scorer, singles_only=singles_only)
+        for name, scorer in scorers.items()
+    }

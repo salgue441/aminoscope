@@ -1,0 +1,3 @@
+singles_only: true
+max_assays: 0   # 0 = all assays
+batch_size: 16
