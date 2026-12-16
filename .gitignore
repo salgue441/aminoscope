@@ -1,11 +1,31 @@
-data/raw/
-data/shards/
+# Data: never commit datasets, shards or downloads (only manifests are tracked)
+data/*
+!data/manifests/
+data/manifests/*
+!data/manifests/*.json
+!data/manifests/.gitkeep
+*.fasta
+*.fasta.gz
+*.fa
+*.gz
+*.zip
+*.parquet
+*.npy
+*.npz
+
+# Checkpoints and experiment output
 *.pt
+*.ckpt
+checkpoints/
+wandb/
+mlruns/
+runs/
+
+# Environment and caches
 .env
 .venv/
 __pycache__/
 .ruff_cache/
 .pytest_cache/
-wandb/
-mlruns/
-runs/
+.coverage
+htmlcov/
