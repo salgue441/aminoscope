@@ -12,11 +12,15 @@ from plm.data.leakage import (
 
 def test_parse_hits_applies_identity_threshold():
     text = "q1\tt1\t0.95\nq1\tt2\t0.40\nq2\tt3\t0.55\n"
-    assert parse_hits(text, min_identity=0.5) == {"t1", "t3"}
+    assert parse_hits(text, min_identity=0.5) == {"t1": 0.95, "t3": 0.55}
+
+
+def test_parse_hits_keeps_the_best_identity_per_target():
+    assert parse_hits("q1\tt\t0.4\nq2\tt\t0.9\nq3\tt\t0.6\n", 0.3) == {"t": 0.9}
 
 
 def test_parse_hits_ignores_blank_and_malformed_lines():
-    assert parse_hits("\nbad line\nq\tt\t0.9\n", 0.5) == {"t"}
+    assert parse_hits("\nbad line\nq\tt\t0.9\n", 0.5) == {"t": 0.9}
 
 
 class FakeRunner:
@@ -33,7 +37,7 @@ def test_searcher_builds_expected_command_and_parses_output(tmp_path):
     runner = FakeRunner("q\tt9\t0.8\n")
     searcher = MMseqsSearcher(runner=runner, workdir=tmp_path)
     hits = searcher.search({"q": "MKV"}, {"t9": "MKV", "t1": "AAA"}, min_identity=0.5)
-    assert hits == {"t9"}
+    assert hits == {"t9": 0.8}
     cmd = runner.calls[0]
     assert cmd[:2] == ["mmseqs", "easy-search"]
     assert "--min-seq-id" in cmd and cmd[cmd.index("--min-seq-id") + 1] == "0.5"
@@ -47,8 +51,11 @@ def test_searcher_rejects_empty_inputs(tmp_path):
 
 
 class StubSearcher:
+    calls = 0
+
     def search(self, queries, targets, min_identity):
-        return {t for t, _ in targets if t.endswith(str(int(min_identity * 100)))}
+        type(self).calls += 1
+        return {"a30": 0.35, "b50": 0.6}
 
 
 def test_homolog_exclusion_ids_uses_searcher_per_threshold():
@@ -56,7 +63,8 @@ def test_homolog_exclusion_ids_uses_searcher_per_threshold():
     out = homolog_exclusion_ids(
         {"q": "M"}, list(targets.items()), StubSearcher(), identities=(0.3, 0.5)
     )
-    assert out == {0.3: {"a30"}, 0.5: {"b50"}}
+    assert out == {0.3: {"a30", "b50"}, 0.5: {"b50"}}
+    assert StubSearcher.calls == 1  # one search at the lowest threshold serves all
 
 
 def test_kept_indices_drops_excluded_ids():
@@ -71,7 +79,7 @@ def test_searcher_streams_targets_from_an_iterable(tmp_path):
     runner = FakeRunner("q\tt1\t0.9\n")
     searcher = MMseqsSearcher(runner=runner, workdir=tmp_path)
     pairs = iter([("t1", "MKV"), ("t2", "AAA")])
-    assert searcher.search({"q": "MKV"}, pairs, 0.5) == {"t1"}
+    assert searcher.search({"q": "MKV"}, pairs, 0.5) == {"t1": 0.9}
     assert (tmp_path / "target.fasta").read_text() == ">t1\nMKV\n>t2\nAAA\n"
 
 

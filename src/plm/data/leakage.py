@@ -14,19 +14,22 @@ Targets = Mapping[str, str] | Iterable[tuple[str, str]]
 
 
 class HomologSearcher(Protocol):
-    def search(self, queries: Mapping[str, str], targets: Targets, min_identity: float) -> set[str]:
-        """Return ids of targets with a hit to any query at or above ``min_identity``."""
+    def search(
+        self, queries: Mapping[str, str], targets: Targets, min_identity: float
+    ) -> dict[str, float]:
+        """Map each target with a hit at or above ``min_identity`` to its best identity."""
 
 
-def parse_hits(text: str, min_identity: float) -> set[str]:
-    """Parse ``query<TAB>target<TAB>fident`` rows into the set of qualifying target ids."""
-    hits: set[str] = set()
+def parse_hits(text: str, min_identity: float) -> dict[str, float]:
+    """Parse ``query<TAB>target<TAB>fident`` rows into target id -> best identity."""
+    hits: dict[str, float] = {}
     for line in text.splitlines():
         parts = line.split("\t")
         if len(parts) < 3:
             continue
-        if float(parts[2]) >= min_identity:
-            hits.add(parts[1])
+        identity = float(parts[2])
+        if identity >= min_identity:
+            hits[parts[1]] = max(identity, hits.get(parts[1], 0.0))
     return hits
 
 
@@ -56,7 +59,9 @@ class MMseqsSearcher:
         self._runner = runner or _run_subprocess
         self._threads = threads
 
-    def search(self, queries: Mapping[str, str], targets: Targets, min_identity: float) -> set[str]:
+    def search(
+        self, queries: Mapping[str, str], targets: Targets, min_identity: float
+    ) -> dict[str, float]:
         if not queries:
             raise ValueError("queries must not be empty")
         self._workdir.mkdir(parents=True, exist_ok=True)
@@ -99,7 +104,9 @@ def homolog_exclusion_ids(
     searcher: HomologSearcher,
     identities: tuple[float, ...] = (0.3, 0.5),
 ) -> dict[float, set[str]]:
-    return {i: searcher.search(queries, targets, i) for i in identities}
+    """One search at the lowest threshold; stricter sets are subsets of its hits."""
+    hits = searcher.search(queries, targets, min(identities))
+    return {i: {t for t, ident in hits.items() if ident >= i} for i in identities}
 
 
 def kept_indices(ids: list[str], excluded: set[str]) -> np.ndarray:

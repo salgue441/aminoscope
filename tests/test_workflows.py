@@ -84,7 +84,8 @@ def test_train_run_rejects_corrupted_shards(tmp_path, data_dir):
 
 class FirstHit:
     def search(self, queries, targets, min_identity):
-        return {next(iter(targets))[0]}
+        first = next(iter(targets))[0]
+        return {first: 0.9}
 
 
 def test_compute_exclusions_writes_one_file_per_identity(tmp_path, data_dir):

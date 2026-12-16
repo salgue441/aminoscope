@@ -99,7 +99,8 @@ def test_find_homologs_command_uses_mmseqs_adapter(tmp_path, fasta, pg, monkeypa
     ]  # fmt: skip
     assert cli.main(args) == 0
     assert (out / "exclude_30.txt").read_text().split() == ["UniRef50_0"]
-    assert len(calls) == 2
+    assert (out / "exclude_50.txt").read_text().split() == ["UniRef50_0"]
+    assert len(calls) == 1  # a single MMseqs run serves both thresholds
 
 
 def test_unknown_command_exits(capsys):
