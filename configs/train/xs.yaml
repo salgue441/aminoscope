@@ -1,12 +1,14 @@
+# ~330M tokens on a 6 GB laptop GPU (about 1.5 h). Scale total_steps up for longer runs.
 batch_size: 32
-grad_accum: 4
-total_steps: 100000
-warmup_steps: 2000
-peak_lr: 0.0004
+grad_accum: 2
+total_steps: 20000
+warmup_steps: 500
+peak_lr: 0.0006
 weight_decay: 0.01
 grad_clip: 1.0
 log_every: 50
 eval_every: 1000
+eval_samples: 1000
 checkpoint_every: 1000
 seed: 0
 amp: true
