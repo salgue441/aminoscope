@@ -7,12 +7,17 @@ from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
 
+import uvicorn
+
+from plm.api import create_app
 from plm.config import DataConfig, EvalConfig, load_yaml, model_config, train_config
 from plm.data.leakage import MMseqsSearcher
 from plm.data.tokenizer import Tokenizer
 from plm.eval.benchmark import to_markdown
 from plm.eval.proteingym import load_reference
 from plm.utils.hardware import inspect_hardware, resolve_device
+from plm.viewer.export import export_site, load_examples
+from plm.viewer.profile import ProfileService
 from plm.workflows import (
     PROBE_TARGETS,
     build_data,
@@ -73,6 +78,19 @@ def _parser() -> argparse.ArgumentParser:
     pr.add_argument("--layer", type=int, default=-1)
     pr.add_argument("--n-sequences", type=int, default=500)
     pr.add_argument("--device", default="auto")
+
+    sv = sub.add_parser("serve", help="serve the CPU-only API and 3D viewer")
+    sv.add_argument("--run", type=Path, required=True)
+    sv.add_argument("--model-config", type=Path, default=_CONFIGS / "model/xs.yaml")
+    sv.add_argument("--host", default="127.0.0.1")
+    sv.add_argument("--port", type=int, default=8000)
+    sv.add_argument("--device", default="cpu")
+
+    xv = sub.add_parser("export-viewer", help="bake the viewer and its data into a static site")
+    xv.add_argument("--run", type=Path, required=True)
+    xv.add_argument("--out", type=Path, required=True)
+    xv.add_argument("--model-config", type=Path, default=_CONFIGS / "model/xs.yaml")
+    xv.add_argument("--device", default="cpu")
     return parser
 
 
@@ -152,7 +170,25 @@ def _cmd_probe(args: argparse.Namespace) -> int:
     return 0
 
 
+def _profile_service(args: argparse.Namespace) -> ProfileService:
+    model_cfg = model_config(load_yaml(args.model_config), Tokenizer().vocab_size)
+    return ProfileService(args.run, model_cfg, resolve_device(args.device))
+
+
+def _cmd_serve(args: argparse.Namespace) -> int:
+    uvicorn.run(create_app(_profile_service(args)), host=args.host, port=args.port)
+    return 0
+
+
+def _cmd_export_viewer(args: argparse.Namespace) -> int:
+    export_site(_profile_service(args), load_examples(), args.out)
+    print(f"wrote static viewer to {args.out}")
+    return 0
+
+
 _COMMANDS = {
+    "serve": _cmd_serve,
+    "export-viewer": _cmd_export_viewer,
     "probe": _cmd_probe,
     "hardware": _cmd_hardware,
     "build-data": _cmd_build_data,

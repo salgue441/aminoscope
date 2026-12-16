@@ -7,6 +7,7 @@ requires-python = ">=3.11"
 dependencies = [
     "biopython>=1.88",
     "biotite>=1.6.0",
+    "fastapi>=0.168.1",
     "numpy>=2.4.6",
     "omegaconf>=2.4.0",
     "pandas>=3.1.2",
@@ -16,6 +17,7 @@ dependencies = [
     "scipy>=1.17.1",
     "torch>=2.15.0",
     "tqdm>=4.70.2",
+    "uvicorn>=0.30",
 ]
 
 [project.scripts]
@@ -30,6 +32,7 @@ packages = ["src/plm"]
 
 [dependency-groups]
 dev = [
+    "httpx>=0.29.0",
     "hypothesis>=6.176.1",
     "pre-commit>=4.7.0",
     "pytest>=9.2.0",
@@ -47,6 +50,7 @@ select = ["E", "F", "I", "UP", "B"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = ["slow: slower tests"]
+filterwarnings = ["ignore:Using `httpx` with `starlette.testclient`"]
 addopts = "--cov=plm --cov-report=term-missing --cov-fail-under=95"
 
 [tool.coverage.run]

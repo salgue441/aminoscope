@@ -9,7 +9,7 @@ import numpy as np
 import torch
 from Bio.Align import substitution_matrices
 
-from plm.data.tokenizer import Tokenizer
+from plm.data.tokenizer import STANDARD_AMINO_ACIDS, Tokenizer
 from plm.eval.proteingym import Mutation
 from plm.model.encoder import ProteinEncoder
 
@@ -54,6 +54,18 @@ class MaskedMarginalScorer:
                     row[self._tok.token_to_id(m.mutant)] - row[self._tok.token_to_id(m.wild_type)]
                 )
         return scores
+
+    def mutation_matrix(self, wild_type: str) -> np.ndarray:
+        """Effect of every substitution: ``log p(aa) - log p(wt)`` per position, shape (L, 20)."""
+        if not set(wild_type) <= set(STANDARD_AMINO_ACIDS):
+            raise ValueError("mutation_matrix needs standard amino acids only")
+        log_probs = self._site_log_probs(wild_type, list(range(1, len(wild_type) + 1)))
+        columns = [self._tok.token_to_id(a) for a in STANDARD_AMINO_ACIDS]
+        matrix = np.zeros((len(wild_type), 20))
+        for i, wt_aa in enumerate(wild_type):
+            row = log_probs[i + 1]
+            matrix[i] = row[columns] - row[self._tok.token_to_id(wt_aa)]
+        return matrix
 
     def _site_log_probs(self, wild_type: str, positions: list[int]) -> dict[int, np.ndarray]:
         window = self.model.cfg.max_len - 2

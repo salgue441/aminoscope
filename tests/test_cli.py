@@ -126,3 +126,51 @@ def test_find_homologs_accepts_memory_and_thread_options(tmp_path, fasta, pg, mo
     cmd = seen[0]
     assert cmd[cmd.index("--split-memory-limit") + 1] == "8G"
     assert cmd[cmd.index("--threads") + 1] == "3"
+
+
+def _saved_run(tmp_path):
+    import dataclasses
+
+    import torch
+
+    from plm.model.config import PRESETS
+    from plm.model.encoder import ProteinEncoder
+    from plm.train.checkpoint import CheckpointStore
+
+    cfg = dataclasses.replace(PRESETS["xs"], max_len=128)
+    store = CheckpointStore(tmp_path / "run" / "checkpoints", keep_last=3)
+    for step in (1, 2):
+        torch.manual_seed(step)
+        store.save({"model": ProteinEncoder(cfg).state_dict()}, step)
+    model_yaml = tmp_path / "model.yaml"
+    model_yaml.write_text("preset: xs\nmax_len: 128\n")
+    return tmp_path / "run", model_yaml
+
+
+def test_export_viewer_writes_a_static_site(tmp_path):
+    import json
+
+    run, model_yaml = _saved_run(tmp_path)
+    out = tmp_path / "site"
+    args = ["export-viewer", "--run", str(run), "--model-config", str(model_yaml)]
+    assert cli.main([*args, "--out", str(out), "--device", "cpu"]) == 0
+    data = json.loads((out / "data.json").read_text())
+    assert [p["name"] for p in data["proteins"]] == [
+        "1PGA"
+    ]  # others exceed the 126-residue context
+    assert set(data["proteins"][0]["profiles"]) == {"1", "2"}
+    assert (out / "index.html").exists()
+
+
+def test_serve_builds_the_app_and_hands_it_to_uvicorn(tmp_path, monkeypatch):
+    run, model_yaml = _saved_run(tmp_path)
+    captured = {}
+
+    def fake_run(app, host, port):
+        captured.update(app=app, host=host, port=port)
+
+    monkeypatch.setattr("plm.cli.uvicorn.run", fake_run)
+    args = ["serve", "--run", str(run), "--model-config", str(model_yaml), "--port", "9001"]
+    assert cli.main([*args, "--device", "cpu"]) == 0
+    assert captured["port"] == 9001 and captured["host"] == "127.0.0.1"
+    assert captured["app"].title == "aminoscope"

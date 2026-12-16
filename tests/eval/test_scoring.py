@@ -93,3 +93,23 @@ def test_mean_spearman_ignores_nan():
 
 def test_mean_spearman_of_nothing_is_nan():
     assert np.isnan(mean_spearman([]))
+
+
+def test_mutation_matrix_shape_and_wildtype_column_is_zero(scorer):
+    matrix = scorer.mutation_matrix(WT)
+    assert matrix.shape == (len(WT), 20)
+    letters = "ACDEFGHIKLMNPQRSTVWY"
+    for i, aa in enumerate(WT):
+        assert matrix[i, letters.index(aa)] == pytest.approx(0.0, abs=1e-6)
+
+
+def test_mutation_matrix_entries_match_single_scores(scorer):
+    matrix = scorer.mutation_matrix(WT)
+    letters = "ACDEFGHIKLMNPQRSTVWY"
+    single = scorer.score(WT, [(Mutation("K", 2, "R"),)])[0]
+    assert matrix[1, letters.index("R")] == pytest.approx(single, abs=1e-5)
+
+
+def test_mutation_matrix_rejects_non_standard_letters(scorer):
+    with pytest.raises(ValueError, match="standard amino acids"):
+        scorer.mutation_matrix("MKXV")
