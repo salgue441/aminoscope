@@ -11,16 +11,66 @@
     "homologsExcluded50": 67356
   },
   "models": [
-    {"name": "Amino-acid frequencies", "params": null, "tokens": null, "valPerplexity": 18.04, "spearman": null, "spearmanHomologsRemoved": null, "status": "measured"},
-    {"name": "Random init", "params": 7895552, "tokens": 0, "valPerplexity": null, "spearman": 0.016, "spearmanHomologsRemoved": null, "status": "measured"},
-    {"name": "BLOSUM62", "params": null, "tokens": null, "valPerplexity": null, "spearman": 0.202, "spearmanHomologsRemoved": null, "status": "measured"},
-    {"name": "aminoscope-XS, 20k steps", "params": 7895552, "tokens": 300000000, "valPerplexity": 13.40, "spearman": 0.034, "spearmanHomologsRemoved": null, "status": "measured"},
-    {"name": "aminoscope-XS, 60k steps", "params": 7895552, "tokens": null, "valPerplexity": null, "spearman": null, "spearmanHomologsRemoved": null, "status": "training"},
-    {"name": "aminoscope-XS, homologs removed", "params": 7895552, "tokens": null, "valPerplexity": null, "spearman": null, "spearmanHomologsRemoved": null, "status": "planned"}
+    {
+      "name": "Amino-acid frequencies",
+      "params": null,
+      "tokens": null,
+      "valPerplexity": 18.04,
+      "spearman": null,
+      "spearmanHomologsRemoved": null,
+      "status": "measured"
+    },
+    {
+      "name": "Random init",
+      "params": 7895552,
+      "tokens": 0,
+      "valPerplexity": null,
+      "spearman": 0.016,
+      "spearmanHomologsRemoved": null,
+      "status": "measured"
+    },
+    {
+      "name": "BLOSUM62",
+      "params": null,
+      "tokens": null,
+      "valPerplexity": null,
+      "spearman": 0.202,
+      "spearmanHomologsRemoved": null,
+      "status": "measured"
+    },
+    {
+      "name": "aminoscope-XS, 20k steps",
+      "params": 7895552,
+      "tokens": 300000000,
+      "valPerplexity": 13.4,
+      "spearman": 0.034,
+      "spearmanHomologsRemoved": null,
+      "status": "measured"
+    },
+    {
+      "name": "aminoscope-XS, 60k steps",
+      "params": 7895552,
+      "tokens": 1000000000,
+      "valPerplexity": 12.86,
+      "spearman": 0.046,
+      "spearmanHomologsRemoved": null,
+      "status": "measured"
+    },
+    {
+      "name": "aminoscope-XS, 60k steps, homologs removed",
+      "params": 7895552,
+      "tokens": 1000000000,
+      "valPerplexity": 12.77,
+      "spearman": 0.054,
+      "spearmanHomologsRemoved": 0.054,
+      "status": "measured"
+    }
   ],
   "notes": [
     "Tokens for the 20k-step run are estimated from the mean sequence length (261 residues).",
     "ProteinGym: 217 substitution assays, single mutants, zero-shot masked-marginal scoring.",
-    "The first model is undertrained (about 3% of one epoch) and loses to BLOSUM62."
+    "The models are undertrained (3% to 10% of one epoch) and lose to BLOSUM62.",
+    "Tokens for the 60k-step runs are estimated (60,000 steps x 64 sequences x 261 residues).",
+    "Homolog removal (30% identity) did not lower ProteinGym Spearman (0.054 vs 0.046); one seed, so no leakage effect is measurable at this scale."
   ]
 }
