@@ -54,3 +54,10 @@ Method: test-driven development, clean code, SOLID where classes are used.
 - Python 204 tests at 99.5%; Go 97 tests at 96.9% with `-race`; web 90 tests at 98.8% of lines.
 - Training is unaffected: the 60k-step run continues; the homolog-removed retrain starts after it.
 
+
+## 2026-12-16: 60k-step runs and homolog removal finished
+
+- Leaky 60k run: 7h17m, validation perplexity 12.86, ProteinGym mean Spearman 0.046.
+- Homolog-removed 60k run (30% list, 375,925 ids): 6h58m, perplexity 12.77, Spearman 0.054.
+- BLOSUM62 stays far ahead at 0.202. Removal did not lower the score; single seed, so no leakage
+  effect is measurable at this scale. Probes on the new checkpoints were not rerun.

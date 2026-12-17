@@ -32,19 +32,29 @@ Validation is a fixed 1,000-sequence subsample of the held-out clusters.
 | Model | Assays | Mean Spearman |
 |-------|-------:|--------------:|
 | aminoscope-XS (20k steps) | 217 | 0.034 |
+| aminoscope-XS (60k steps) | 217 | 0.046 |
+| aminoscope-XS (60k steps, homologs removed at 30%) | 217 | 0.054 |
 | random-init (same architecture) | 217 | 0.016 |
 | BLOSUM62 | 217 | 0.202 |
 
 **Reading this honestly.** The model is better than an untrained network but far worse than
 the BLOSUM62 baseline. At ~0.3 B tokens it has learned little beyond residue frequencies
 (perplexity 13.4 against 18.04 for an amino-acid-frequency model, measured on 50k validation sequences), which is not enough
-context to rank mutations. This is an undertrained model, not a finished one; scaling
-`total_steps` and moving to the S/M presets is the next experiment.
+context to rank mutations. These are undertrained models, not finished ones; moving to the S/M presets is the next experiment.
 
-**Not yet run: the homolog-removed variant.** `plm find-homologs` (MMseqs2 at 30% and 50%
-identity against the 39.5 M training sequences) and retraining with `--exclude` have not
-been run, so no "with vs without homolog removal" comparison exists yet. Until it does, treat
-the numbers above as the leaky (unfiltered) setting.
+## Longer runs and homolog removal
+
+`configs/train/xs-long.yaml`: 60,000 steps x 64 sequences, about 1.0 B tokens (about 10% of one
+epoch). The leaky run took 7 h 17 min (validation perplexity 12.86); the homolog-removed run
+(`--exclude runs/exclusions/exclude_30.txt`, 375,925 sequences removed) took 6 h 58 min
+(12.77). `plm find-homologs` used MMseqs2 at 30% identity, which also covers the 50% list.
+
+Tripling the steps raised mean Spearman from 0.034 to 0.046, still far below BLOSUM62 (0.202).
+The homolog-removed model scored 0.054, slightly **above** the unfiltered one. I expected the
+opposite if leakage were inflating scores. With a single seed and a 0.008 gap, this shows no
+measurable leakage effect at this scale; it does not show that removal helps. A model that
+barely beats a random network has little to leak, so the control becomes informative only
+once a larger model scores well. Multiple seeds would be needed to say more.
 
 ## Probes (frozen features, mean-pooled, ridge, held-out R^2, 1,500 validation sequences)
 
