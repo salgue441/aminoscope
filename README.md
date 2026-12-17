@@ -66,14 +66,16 @@ Measured on a single RTX 3060 Laptop (6 GB). Full tables and caveats: [docs/RESU
 | Random init | 7.9M | – | 0.016 |
 | **aminoscope-XS**, 20k steps (~0.3B tokens) | 7.9M | **13.40** | 0.034 |
 | BLOSUM62 | – | – | **0.202** |
-| aminoscope-XS, 60k steps | 7.9M | 🔨 training | 🔨 |
-| aminoscope-XS, homologs removed | 7.9M | ⏳ | ⏳ |
+| **aminoscope-XS**, 60k steps (~1.0B tokens) | 7.9M | **12.86** | 0.046 |
+| **aminoscope-XS**, 60k steps, homologs removed | 7.9M | **12.77** | 0.054 |
 | aminoscope-S / M | ~25M / ~85M | ⏳ | ⏳ |
 
-**The first model is undertrained** (about 3% of one epoch of UniRef50). It beats an untrained network
-but loses clearly to BLOSUM62, and I report that as it is. The homolog search has run
-(375,925 training sequences, 0.95%, are ≥30% identical to a ProteinGym target; 67,356 are ≥50%), but
-the comparison needs a retrain that has not finished yet.
+**All three models are undertrained** (the 60k-step runs saw about 10% of one epoch of UniRef50).
+They beat an untrained network but lose clearly to BLOSUM62 (0.202), and I report that as it is.
+Tripling the training moved Spearman from 0.034 to 0.046. Removing the 375,925 training sequences
+(0.95%) that are at least 30% identical to a ProteinGym target did **not** lower the score
+(0.054 against 0.046), so at this scale there is no sign that homologs were helping. With one seed
+and a gap this small, I read that as "no measurable leakage effect", not as "removal helps".
 
 ## Highlights
 
